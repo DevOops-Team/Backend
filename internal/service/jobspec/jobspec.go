@@ -304,12 +304,17 @@ func trainer(in Input, name, generation string) map[string]any {
 	pod := in.Settings.Pod
 	master := fmt.Sprintf("%s-%s-0-0.%s", name, replicatedJobName, name)
 	script := fmt.Sprintf(`until getent hosts %s >/dev/null; do echo "waiting for %s"; sleep 2; done
+ulimit -c 0
 exec torchrun --nnodes=%d --nproc-per-node=1 --node-rank="$JOB_COMPLETION_INDEX" --master-addr=%s --master-port=%d --max-restarts=0 %s`,
 		master, master, in.GPUs, master, pod.MasterPort, trainEntry)
 	// exec: torchrun replaces the shell as PID 1 so the SIGTERM sent on JobSet deletion (user stop ·
 	// fencing) reaches torchrun and the workers. Without it sh (PID 1) ignored SIGTERM and training ran
 	// until the 60 s grace period's SIGKILL (GPU-229). The old STOP → exit 75 restore is gone: no
 	// component reads 75 (ADR-43).
+	// ulimit -c 0: a worker that aborts itself (SIGABRT, e.g. the NCCL watchdog "taking the entire
+	// process down") was held for exactly 5 min by the node's systemd-coredump (RuntimeMaxSec=5min),
+	// which then saved nothing. Core size 0 is inherited by torchrun and the workers, so they exit at
+	// once and the failure is seen 5 min sooner (GPU-323, Monitoring docs/measurements/2026-11-30-fault-injection.md §5).
 
 	return map[string]any{
 		"name":    "trainer",
