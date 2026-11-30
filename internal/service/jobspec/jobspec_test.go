@@ -185,6 +185,10 @@ func TestRenderExecsTorchrunFromTheTrainerImage(t *testing.T) {
 			t.Errorf("args missing %q:\n%s", want, args)
 		}
 	}
+	// SIGABRT (NCCL watchdog etc.) must not wait for the node's systemd-coredump 5-minute limit (GPU-323)
+	if i, j := strings.Index(args, "ulimit -c 0"), strings.Index(args, "exec torchrun"); i < 0 || i > j {
+		t.Errorf("core dumps must be off (ulimit -c 0) before exec torchrun:\n%s", args)
+	}
 	if strings.Contains(args, "exit 75") || strings.Contains(args, "rc=$?") {
 		t.Errorf("torchrun must be exec'd (PID 1 gets SIGTERM), not followed by an exit-code wrapper:\n%s", args)
 	}
