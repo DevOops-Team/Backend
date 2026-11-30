@@ -139,10 +139,11 @@ func Render(in Input) (*unstructured.Unstructured, error) {
 				"name":     replicatedJobName,
 				"replicas": int64(1),
 				"template": map[string]any{"spec": map[string]any{
-					"completionMode": "Indexed", // Pod 번호 0..N-1 = node rank
-					"completions":    int64(in.GPUs),
-					"parallelism":    int64(in.GPUs),
-					"backoffLimit":   int64(0),
+					"completionMode":       "Indexed", // Pod 번호 0..N-1 = node rank
+					"completions":          int64(in.GPUs),
+					"parallelism":          int64(in.GPUs),
+					"backoffLimit":         int64(0),
+					"podReplacementPolicy": "Failed", // 옛 Pod가 끝나기 전 대체 Pod 금지 = 자기 펜싱 증거 조건 (GPU-279)
 					"template": map[string]any{
 						"metadata": map[string]any{
 							"labels": map[string]any{

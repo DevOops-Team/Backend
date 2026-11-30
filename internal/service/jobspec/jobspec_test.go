@@ -149,7 +149,7 @@ func TestRenderDisablesEveryAutomaticRetry(t *testing.T) {
 		t.Errorf("maxRestarts = %v", at(t, d, "spec", "failurePolicy", "maxRestarts"))
 	}
 	job := at(t, d, "spec", "replicatedJobs", 0, "template", "spec").(map[string]any)
-	if job["backoffLimit"] != 0.0 || podSpec(t, d)["restartPolicy"] != "Never" {
+	if job["backoffLimit"] != 0.0 || job["podReplacementPolicy"] != "Failed" || podSpec(t, d)["restartPolicy"] != "Never" {
 		t.Errorf("job = %v", job)
 	}
 	args := container(t, podSpec(t, d)["containers"], "trainer")["args"].([]any)[0].(string)
