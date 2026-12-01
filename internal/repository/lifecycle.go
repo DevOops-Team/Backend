@@ -88,6 +88,10 @@ func submittedRecord(e model.SubmittedEvent) (string, []byte, error) {
 		"config_sha256": e.ConfigSHA256,
 		"image_digest":  e.ImageDigest,
 	}
+	// GPU-308: dynamic/unknown intervals must not reset consecutive recovery attempts.
+	if e.CheckpointEverySteps > 0 {
+		payload["checkpoint_every_steps"] = e.CheckpointEverySteps
+	}
 	if e.ExpID != "" { // collector: job_runs.exp_id (GPU-172)
 		payload["exp_id"] = e.ExpID
 	}

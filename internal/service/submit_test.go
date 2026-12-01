@@ -1,12 +1,14 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -374,5 +376,38 @@ func TestSubmitRecordsTheHashOfTheStoredJobsetJSON(t *testing.T) {
 	// job.submitted carries the same hash and where the original is (GPU-271)
 	if len(events) != 1 || events[0].JobsetSHA256 != digest || events[0].JobsetURI != "s3://ckpt/code/a1b2c3d4/jobset.json" {
 		t.Errorf("job.submitted = %+v, want jobset_sha256 %s and the S3 URI", events, digest)
+	}
+}
+
+func TestSubmitEventCheckpointIntervalMatchesStoredConfig(t *testing.T) {
+	for _, interval := range []int64{100, 250, 0} {
+		t.Run(fmt.Sprint(interval), func(t *testing.T) {
+			cfg, err := settings.Load("")
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg.Checkpoint.EverySteps = interval
+			objs := fakeObjects{fixedPrefix + "manifest.json": fixedManifest(t, nil), fixedPrefix + "code/train.py": fixedTrain}
+			var events []model.SubmittedEvent
+			svc := NewJobService(Config{Namespace: "training", Region: "us-east-2", Bucket: "ckpt",
+				Settings: cfg.WithImages("ghcr.io/x/trainer:1", "ghcr.io/x/checkpoint:1"),
+				NewID:    func() string { return "a1b2c3d4" }},
+				Deps{Objects: bucketObjects{objs}, Scheduler: &submitted{}, Fencing: noFencing{},
+					Lifecycle: capturedLifecycle{&events}, Record: noRecord{}})
+			created, err := svc.Submit(context.Background(), fixedSpec(), &parts{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var stored model.TrainConfig
+			if err := json.Unmarshal(objs["code/a1b2c3d4/config.json"], &stored); err != nil {
+				t.Fatal(err)
+			}
+			if len(events) != 1 || events[0].CheckpointEverySteps != interval || stored.CheckpointPolicy.EverySteps != interval {
+				t.Fatalf("event %+v and config %+v must share interval %d", events, stored.CheckpointPolicy, interval)
+			}
+			if !bytes.Equal(created.Config, objs["code/a1b2c3d4/config.json"]) {
+				t.Fatal("response config differs from stored config")
+			}
+		})
 	}
 }

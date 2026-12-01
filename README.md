@@ -97,3 +97,7 @@ CI(`.github/workflows/ci.yml`): PR · develop push는 lint · 테스트 · 이�
 4. 배포 봇이 Gitops `onprem/platform/backend/overlays/onprem`에 `newTag: X.Y.Z` + digest를 반영한다.
 
 릴리스 노트가 없는 main 머지는 이미지를 push하지 않는다. 버전 규칙과 봇 권한은 Gitops `tools/release/README.md`.
+
+### 복구 횟수 초기화용 제출 간격 (GPU-308)
+
+`job.lifecycle`의 `job.submitted.payload.checkpoint_every_steps`에는 해당 제출본 config.json의 `checkpoint_policy.every_steps`를 양의 정수일 때만 보냅니다. 동적 간격(`every_steps=0`)이나 유효한 고정 간격이 없으면 필드를 생략합니다. 복구 컨트롤러가 현재 세대의 승인본 진행을 판정하는 입력이며, Backend가 직접 retry_count를 초기화하지 않습니다. 배포 후 새 제출 이벤트부터 적용되고 기존 Kafka 사건은 소급 변경하지 않습니다.
