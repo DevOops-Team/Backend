@@ -1,7 +1,6 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -399,13 +398,13 @@ func TestSubmitEventCheckpointIntervalMatchesStoredConfig(t *testing.T) {
 				t.Fatal(err)
 			}
 			var stored model.TrainConfig
-			if err := json.Unmarshal(objs["code/a1b2c3d4/config.json"], &stored); err != nil {
+			if err := json.Unmarshal([]byte(objs["code/a1b2c3d4/config.json"]), &stored); err != nil {
 				t.Fatal(err)
 			}
 			if len(events) != 1 || events[0].CheckpointEverySteps != interval || stored.CheckpointPolicy.EverySteps != interval {
 				t.Fatalf("event %+v and config %+v must share interval %d", events, stored.CheckpointPolicy, interval)
 			}
-			if !bytes.Equal(created.Config, objs["code/a1b2c3d4/config.json"]) {
+			if string(created.Config) != objs["code/a1b2c3d4/config.json"] {
 				t.Fatal("response config differs from stored config")
 			}
 		})
