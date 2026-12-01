@@ -273,6 +273,7 @@ func (s *JobService) Submit(ctx context.Context, spec model.SubmitSpec, src Uplo
 		name = defaultName(ds.modelName, id)
 	}
 	checkpointFormat := s.cfg.Settings.Strategies[strategy].CheckpointFormat
+	policy := checkpointPolicy(saved, ckptpolicy.Writers(strategy, spec.GPUs), s.cfg.Settings.Checkpoint)
 	configBytes, err := json.MarshalIndent(model.TrainConfig{
 		SchemaVersion:    configSchema,
 		Model:            ds.modelName,
@@ -290,7 +291,7 @@ func (s *JobService) Submit(ctx context.Context, spec model.SubmitSpec, src Uplo
 		WarmupSteps:      merged.WarmupSteps,
 		Seed:             merged.Seed,
 		WorldSize:        spec.GPUs,
-		CheckpointPolicy: checkpointPolicy(saved, ckptpolicy.Writers(strategy, spec.GPUs), s.cfg.Settings.Checkpoint),
+		CheckpointPolicy: policy,
 		Finetune:         model.ConfigFinetune{Method: finetune, Lora: configLora(method.Lora)},
 	}, "", "  ")
 	if err != nil {
@@ -343,7 +344,7 @@ func (s *JobService) Submit(ctx context.Context, spec model.SubmitSpec, src Uplo
 		JobID: id, Generation: firstGeneration, JobsetName: js.GetName(), GPUs: spec.GPUs, Strategy: strategy,
 		Queue: queue, ConfigSHA256: configSHA, ImageDigest: digestOf(s.cfg.Settings.Images.Trainer), ExpID: spec.ExpID,
 		JobsetSHA256: jobsetSHA, JobsetURI: fmt.Sprintf("s3://%s/%s", s.cfg.Bucket, s.jobsetKey(id)),
-		OccurredAt: now,
+		OccurredAt: now, CheckpointEverySteps: policy.EverySteps,
 	})
 
 	slog.Info("job submitted", "id", id, "name", js.GetName(), "model", ds.modelName, "strategy", strategy,

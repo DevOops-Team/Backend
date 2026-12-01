@@ -28,15 +28,16 @@ type JobEvent struct {
 // SubmittedEvent is what the backend reports to Kafka job.lifecycle when it creates a job (type
 // job.submitted, Data repo collector: data.job_runs).
 type SubmittedEvent struct {
-	JobID        string
-	Generation   int
-	JobsetName   string
-	GPUs         int
-	Strategy     string
-	Queue        string
-	ConfigSHA256 string
-	ImageDigest  string // trainer image digest, "" when the image is not pinned
-	ExpID        string // experiment the job belongs to (잡 투입기, GPU-172); "" outside an experiment
+	CheckpointEverySteps int64 // config.json checkpoint_policy.every_steps; positive fixed intervals only in Kafka
+	JobID                string
+	Generation           int
+	JobsetName           string
+	GPUs                 int
+	Strategy             string
+	Queue                string
+	ConfigSHA256         string
+	ImageDigest          string // trainer image digest, "" when the image is not pinned
+	ExpID                string // experiment the job belongs to (잡 투입기, GPU-172); "" outside an experiment
 	// The submitted original (GPU-271): SHA-256 (lowercase hex) of the code/<id>/jobset.json bytes put in S3,
 	// the same value as the fencing item's jobset_sha256, and that object's s3:// URI. The recovery controller
 	// reads them from job.lifecycle instead of asking the backend at fault time.

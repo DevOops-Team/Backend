@@ -2,6 +2,7 @@ package repository
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -111,5 +112,33 @@ func TestSubmittedPayloadCarriesTheJobsetHash(t *testing.T) {
 	_ = json.Unmarshal(body, &got)
 	if _, ok := got.Payload["jobset_sha256"]; ok {
 		t.Error("no hash known: leave the keys out rather than send an empty hash")
+	}
+}
+
+func TestSubmittedCheckpointInterval(t *testing.T) {
+	for _, interval := range []int64{100, 250, 0, -1} {
+		t.Run(fmt.Sprint(interval), func(t *testing.T) {
+			_, body, err := submittedRecord(model.SubmittedEvent{JobID: "x", Generation: 1, CheckpointEverySteps: interval})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got struct {
+				Payload map[string]json.RawMessage `json:"payload"`
+			}
+			if err := json.Unmarshal(body, &got); err != nil {
+				t.Fatal(err)
+			}
+			value, exists := got.Payload["checkpoint_every_steps"]
+			if interval <= 0 {
+				if exists {
+					t.Fatalf("nonpositive interval must be omitted: %s", value)
+				}
+			} else {
+				var steps int64
+				if err := json.Unmarshal(value, &steps); err != nil || steps != interval {
+					t.Fatalf("interval = %s, want integer %d (err %v)", value, interval, err)
+				}
+			}
+		})
 	}
 }
