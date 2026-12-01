@@ -78,9 +78,10 @@ func (r *JobRecords) Statuses(ctx context.Context, ids []string) ([]model.Status
 }
 
 // Gone returns the v_job_status rows of jobs whose JobSets are not among ids but that the list still shows
-// (GPU-204): stopped or cancelled, fenced (the relocator has not created the next generation yet) or not
-// ended (a stop whose end event has not arrived). Completed and failed jobs have no reason to lose their
-// JobSet except a delete, so they stay out.
+// (GPU-204): stopped or cancelled, fenced or failed (the relocator took the generation's JobSet down and has
+// not created the next one yet, GPU-332) or not ended (a stop whose end event has not arrived). Only
+// completed jobs stay out: they have no reason to lose their JobSet except a delete. A deleted job that
+// failed is left out by JobService.gone, which lists only jobs S3 still has.
 func (r *JobRecords) Gone(ctx context.Context, ids []string) ([]model.StatusRow, error) {
 	if r.pool == nil {
 		return nil, nil
@@ -96,7 +97,7 @@ func (r *JobRecords) Gone(ctx context.Context, ids []string) ([]model.StatusRow,
 		       s.last_approved_step, s.last_approved_at,
 		       (SELECT min(r.submitted_at) FROM data.job_runs r WHERE r.job_id = s.job_id)
 		FROM data.v_job_status s
-		WHERE NOT (s.job_id = ANY($1)) AND s.state NOT IN ('COMPLETED', 'FAILED')`, ids)
+		WHERE NOT (s.job_id = ANY($1)) AND s.state <> 'COMPLETED'`, ids)
 	if err != nil {
 		return nil, fmt.Errorf("query v_job_status: %w", err)
 	}

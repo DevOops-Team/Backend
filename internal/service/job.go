@@ -74,8 +74,8 @@ type JobRecords interface {
 	History(ctx context.Context, jobID string) ([]model.RunRecord, []model.CheckpointRecord, error)
 	// FinalCheckpoint returns the newest approved checkpoint, or nil when the job has none.
 	FinalCheckpoint(ctx context.Context, jobID string) (*model.FinalCheckpoint, error)
-	// Gone returns the rows of jobs that are not among ids (no JobSet) and have not completed or failed:
-	// stopped, being stopped or being relocated (GPU-204). FirstSubmittedAt is set.
+	// Gone returns the rows of jobs that are not among ids (no JobSet) and have not completed: stopped,
+	// being stopped or being relocated after a fence or a failure (GPU-204, GPU-332). FirstSubmittedAt is set.
 	Gone(ctx context.Context, ids []string) ([]model.StatusRow, error)
 }
 
