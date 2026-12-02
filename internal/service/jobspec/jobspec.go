@@ -209,6 +209,9 @@ func renderPod(in Input, name, generation string) map[string]any {
 // agentEnv is what ckpt-init and ckpt-sidecar share (Data checkpoint/ckpt/config.py).
 func agentEnv(in Input, generation string) []any {
 	return []any{
+		// Identify the exact Pod for init failure recovery and self-fencing records (GPU-346).
+		map[string]any{"name": "POD_UID", "valueFrom": map[string]any{"fieldRef": map[string]any{"fieldPath": "metadata.uid"}}},
+		map[string]any{"name": "POD_NAME", "valueFrom": map[string]any{"fieldRef": map[string]any{"fieldPath": "metadata.name"}}},
 		env("JOB_ID", in.JobID),
 		env("GENERATION", generation),
 		env("AWS_REGION", in.Region),
