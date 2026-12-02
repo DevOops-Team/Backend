@@ -381,3 +381,27 @@ func TestRenderOmitsTheExperimentAnnotationWhenNotGiven(t *testing.T) {
 		t.Errorf("annotation devoops/exp-id = %v, want none for a job outside an experiment", ann["devoops/exp-id"])
 	}
 }
+
+func TestCheckpointContainersReceivePodIdentity(t *testing.T) {
+	spec := podSpec(t, doc(t, input(t)))
+	for _, name := range []string{"ckpt-init", "ckpt-sidecar"} {
+		t.Run(name, func(t *testing.T) {
+			c := container(t, spec["initContainers"], name)
+			for key, path := range map[string]string{"POD_UID": "metadata.uid", "POD_NAME": "metadata.name", "NODE_NAME": "spec.nodeName"} {
+				count := 0
+				for _, raw := range c["env"].([]any) {
+					e := raw.(map[string]any)
+					if e["name"] == key {
+						count++
+						if e["value"] != nil || at(t, e, "valueFrom", "fieldRef", "fieldPath") != path {
+							t.Errorf("%s = %v, want fieldPath %s", key, e, path)
+						}
+					}
+				}
+				if count != 1 {
+					t.Errorf("%s appears %d times, want 1", key, count)
+				}
+			}
+		})
+	}
+}
