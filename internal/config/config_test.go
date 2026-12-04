@@ -15,6 +15,7 @@ func TestLoadUsesDefaultsMatchingProdInfra(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Config{
+		GPUCluster:    "onprem-manager",
 		ListenAddr:    ":8080",
 		AllowedOrigin: "http://localhost:5173",
 		Region:        "us-east-2",
@@ -45,11 +46,14 @@ func TestLoadReadsEveryVariable(t *testing.T) {
 		"TRAINER_IMAGE":         "ghcr.io/devoops-team/trainer@sha256:t",
 		"CHECKPOINT_IMAGE":      "ghcr.io/devoops-team/checkpoint@sha256:c",
 		"TIMELINE_POLL":         "10s",
+		"GPU_METRICS_URL":       "http://metrics/prometheus",
+		"GPU_CLUSTER":           "onprem-manager",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := Config{
+		GPUMetricsURL: "http://metrics/prometheus", GPUCluster: "onprem-manager",
 		ListenAddr: ":9090", AllowedOrigin: "https://app.example", Region: "ap-northeast-2", Bucket: "b",
 		FencingTable: "f", KafkaBootstrap: "172.30.0.40:9092", KafkaTopic: "t",
 		Kubeconfig: "/kube/config", KubeContext: "ctx", Namespace: "ns", SettingsPath: "/etc/settings.json",

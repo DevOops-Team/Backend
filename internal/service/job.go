@@ -158,7 +158,12 @@ type Config struct {
 	Now            func() time.Time // nil = time.Now
 }
 
+type GPUReader interface {
+	Snapshot(context.Context) (model.GPUOverview, error)
+}
+
 type JobService struct {
+	gpu       GPUReader
 	cfg       Config
 	objects   ObjectStore
 	sched     Scheduler
@@ -172,20 +177,21 @@ type JobService struct {
 
 // Deps are the repositories the service uses.
 type Deps struct {
-	Objects   ObjectStore
-	Scheduler Scheduler
-	Records   JobRecords
-	Fencing   Fencing
-	Lifecycle Lifecycle
-	Events    EventReader
-	Record    EventWriter
+	GPUInventory GPUReader
+	Objects      ObjectStore
+	Scheduler    Scheduler
+	Records      JobRecords
+	Fencing      Fencing
+	Lifecycle    Lifecycle
+	Events       EventReader
+	Record       EventWriter
 }
 
 func NewJobService(cfg Config, d Deps) *JobService {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	return &JobService{cfg: cfg, objects: d.Objects, sched: d.Scheduler, records: d.Records, fencing: d.Fencing,
+	return &JobService{gpu: d.GPUInventory, cfg: cfg, objects: d.Objects, sched: d.Scheduler, records: d.Records, fencing: d.Fencing,
 		lifecycle: d.Lifecycle, events: d.Events, record: d.Record}
 }
 

@@ -28,3 +28,12 @@ func (h *jobHandler) adminIncidents(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, page)
 }
+
+func (h *jobHandler) adminGPU(c *gin.Context) {
+	result, err := h.jobs.AdminGPU(c.Request.Context())
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}

@@ -14,6 +14,7 @@ import (
 
 // JobService is what the handlers need from internal/service.JobService.
 type JobService interface {
+	AdminGPU(context.Context) (model.GPUOverview, error)
 	TrainingIncidents(context.Context, string, string) (model.IncidentPage, error)
 	AdminIncidents(context.Context, model.IncidentQuery) (model.IncidentPage, error)
 	Options() model.TrainingOptions
@@ -53,6 +54,7 @@ func NewRouter(jobs JobService, allowedOrigin string) *gin.Engine {
 	r.GET("/api/jobs/:id/events", h.events)
 	r.GET("/api/jobs/:id/incidents", h.trainingIncidents)
 	r.GET("/api/admin/incidents", h.adminIncidents)
+	r.GET("/api/admin/gpus", h.adminGPU)
 	r.GET("/api/jobs/:id/files", h.files)
 	r.GET("/api/jobs/:id/files/:kind/:name", h.file)
 	r.GET("/api/jobs/:id/model", h.model)

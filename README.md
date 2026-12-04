@@ -101,3 +101,20 @@ CI(`.github/workflows/ci.yml`): PR · develop push는 lint · 테스트 · 이�
 ### 복구 횟수 초기화용 제출 간격 (GPU-308)
 
 `job.lifecycle`의 `job.submitted.payload.checkpoint_every_steps`에는 해당 제출본 config.json의 `checkpoint_policy.every_steps`를 양의 정수일 때만 보냅니다. 동적 간격(`every_steps=0`)이나 유효한 고정 간격이 없으면 필드를 생략합니다. 복구 컨트롤러가 현재 세대의 승인본 진행을 판정하는 입력이며, Backend가 직접 retry_count를 초기화하지 않습니다. 배포 후 새 제출 이벤트부터 적용되고 기존 Kafka 사건은 소급 변경하지 않습니다.
+
+## 온프레미스 GPU 현황 (GPU-353)
+
+`GET /api/admin/gpus`는 현재 Kubernetes 연결이 가리키는 온프레미스의 모든 Node와 모든 namespace의 Pod를 읽는다. NVIDIA `nvidia.com/gpu` 리소스 단위이며 MIG/time-slicing 등에서는 물리 카드 수와 같지 않을 수 있다. GPU 미등록이면 그 상태를 그대로 반환한다.
+
+- `capacity`: 등록 총량, `allocatable`: kubelet이 노출한 할당 가능 총량.
+- `requested`: Node에 배치된 비종료 Pod의 effective GPU 요청량. 일반 컨테이너 합계, init/재시작 sidecar 피크, overhead를 포함하며 requests가 없으면 limits를 사용한다. 완료/실패 및 아직 Node가 없는 Pod는 제외한다. 삭제 중인 비종료 Pod는 포함한다.
+- `unallocated`: max(allocatable - requested, 0). Ready/cordon/taint/affinity/큐 정책을 평가한 스케줄 가능 수가 아니다. Ready와 cordon은 별도 필드다.
+- `pods`: 예약을 소비하는 namespace/Pod/작업 ID/세대/요청량. 다른 namespace의 GPU 예약도 놓치지 않는다.
+
+`GPU_METRICS_URL`은 Prometheus query API base URL이다. 온프레미스는 `http://172.30.0.35:9009/prometheus`(기존 Mimir)를 사용한다. Agent는 remote_write만 하므로 query 대상으로 쓰지 않는다. `GPU_CLUSTER` 기본값은 `onprem-manager`이며 반드시 Node 조회 클러스터와 일치해야 한다. 서버가 DCGM 4종과 클러스터 라벨을 고정하고 브라우저가 임의 query/URL을 전달하지 않는다.
+
+GPU UTIL/FB_USED/FB_FREE/GPU_TEMP를 node + UUID + GPU index로 연결한다. 120초보다 오래된 값·비정상 값은 null이며 수집 오류/부분 누락은 metricsStatus로 구분한다. 다른 클러스터와 현재 존재하지 않는 노드의 센서 데이터는 제외한다. Node/Pod 조회 실패는 502, 센서 조회 실패는 실제 리소스 현황과 metricsStatus=error를 반환한다.
+
+**적용 순서:** Gitops Backend 읽기 전용 ClusterRole/Binding·ConfigMap → Backend → Frontend. nodes/pods list만 추가하며 secret/exec/변경 권한은 없다. GPU 없는 VM에 드라이버나 가상 GPU 리소스를 만들지 않는다. 실제 GPU 노드 추가 시 NVIDIA device plugin 및 DCGM Exporter의 annotation scrape(node, cluster=onprem-manager)를 별도 구성한다.
+
+사건 API HTTP 404는 해당 라우트가 없는 구 Backend 배포 여부를 먼저 확인한다. GPU-352 DB 016이 없으면 배포 후 DB 조회는 502로 실패한다. 실패를 빈 목록/목업으로 숨기지 않는다.
