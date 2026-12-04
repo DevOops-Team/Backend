@@ -59,6 +59,8 @@ jobs:
           key: npm-redocly-${{ runner.os }}-${{ env.REDOCLY_CLI }}
       - name: OpenAPI lint
         run: npx --yes "@redocly/cli@${REDOCLY_CLI}" lint api/openapi.yaml
+      - name: identity gate tests
+        run: python3 -m unittest discover -s internal/service/jobspec -p test_identity_gate.py
       - name: test                       # 패키지를 모두 컴파일하므로 따로 go build 하지 않는다
         run: go test -race ./...
 

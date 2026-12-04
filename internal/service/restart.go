@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/DevOops-Team/Backend/internal/model"
+	"github.com/DevOops-Team/Backend/internal/service/jobspec"
 )
 
 // Restart runs a job the user stopped again from its last approved checkpoint (GPU-240). It moves the
@@ -64,6 +66,9 @@ func (s *JobService) Restart(ctx context.Context, id string) error {
 	at := s.cfg.Now().UTC().Truncate(time.Second)
 	next := job.Generation + 1
 	js := restartJobSet(orig, id, next, at)
+	if err := jobspec.GateIdentity(js, rand.Text()); err != nil {
+		return err
+	}
 
 	if err := s.fencing.Restart(ctx, id, job.Generation, at); err != nil {
 		if errors.Is(err, model.ErrGenerationMoved) || errors.Is(err, model.ErrNotFound) {
@@ -72,9 +77,13 @@ func (s *JobService) Restart(ctx context.Context, id string) error {
 		}
 		return upstream("advance the fencing generation", err)
 	}
-	if err := s.sched.Submit(ctx, js); err != nil && !errors.Is(err, model.ErrAlreadyExists) {
+	created, err := s.sched.Submit(ctx, js)
+	if err != nil && !errors.Is(err, model.ErrAlreadyExists) {
 		// The fencing item is already at next: a retry of the restart skips that step and submits again.
 		return &Error{Kind: KindUpstream, Code: "SUBMIT_FAILED", Msg: "submit JobSet failed: " + err.Error(), Err: err}
+	}
+	if err := s.bindJobSet(ctx, id, next, js.GetName(), created); err != nil {
+		return err
 	}
 	slog.Info("job restarted", "id", id, "from", job.Generation, "jobset", js.GetName())
 	t := s.cfg.Now().UTC().Truncate(time.Millisecond)

@@ -5,6 +5,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -56,8 +57,8 @@ type ObjectStore interface {
 
 // Scheduler submits JobSets to the management cluster and reads their queue state (Kueue).
 type Scheduler interface {
-	// Submit returns model.ErrAlreadyExists when the JobSet name is taken.
-	Submit(ctx context.Context, js *unstructured.Unstructured) error
+	// Submit returns the server object, including its UID. On ErrAlreadyExists it returns the actual existing object for restart retries.
+	Submit(ctx context.Context, js *unstructured.Unstructured) (*unstructured.Unstructured, error)
 	List(ctx context.Context) ([]model.JobStatus, error)
 	// Delete removes every generation's JobSet of the job. No JobSet left is not an error.
 	Delete(ctx context.Context, jobID string) error
@@ -81,6 +82,8 @@ type JobRecords interface {
 
 // Fencing writes the backend's part of the fencing table (DynamoDB).
 type Fencing interface {
+	// RecordJobSet conditionally binds the current generation to its management UID and Pod init gate token.
+	RecordJobSet(ctx context.Context, jobID string, generation int, name, uid, token string) error
 	// Create writes the job's first item with the SHA-256 of its jobset.json (the recovery original, also sent
 	// in job.submitted, GPU-271); model.ErrAlreadyExists if it exists.
 	Create(ctx context.Context, jobID, jobsetSHA256 string) error
@@ -310,6 +313,9 @@ func (s *JobService) Submit(ctx context.Context, spec model.SubmitSpec, src Uplo
 	if err != nil {
 		return model.CreatedJob{}, fmt.Errorf("render JobSet: %w", err)
 	}
+	if err := jobspec.GateIdentity(js, rand.Text()); err != nil {
+		return model.CreatedJob{}, err
+	}
 	jobsetBytes, err := json.MarshalIndent(js.Object, "", "  ")
 	if err != nil {
 		return model.CreatedJob{}, fmt.Errorf("encode JobSet: %w", err)
@@ -333,11 +339,15 @@ func (s *JobService) Submit(ctx context.Context, spec model.SubmitSpec, src Uplo
 		return model.CreatedJob{}, upstream("create fencing item", err)
 	}
 
-	if err := s.sched.Submit(ctx, js); err != nil {
+	created, err := s.sched.Submit(ctx, js)
+	if err != nil {
 		if errors.Is(err, model.ErrAlreadyExists) {
 			return model.CreatedJob{}, &Error{Kind: KindConflict, Msg: "JobSet " + js.GetName() + " already exists", Err: err}
 		}
 		return model.CreatedJob{}, &Error{Kind: KindUpstream, Code: "SUBMIT_FAILED", Msg: "submit JobSet failed: " + err.Error(), Err: err}
+	}
+	if err := s.bindJobSet(ctx, id, firstGeneration, js.GetName(), created); err != nil {
+		return model.CreatedJob{}, err
 	}
 	now := s.cfg.Now().UTC()
 	s.report(ctx, model.SubmittedEvent{

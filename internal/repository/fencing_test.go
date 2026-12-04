@@ -115,3 +115,42 @@ func TestCreateRecordsTheJobsetHashWithGenerationOne(t *testing.T) {
 		t.Errorf("condition = %s", *db.put.ConditionExpression)
 	}
 }
+
+func TestRecordJobSetBindsOnlyTheCurrentNonRecoveryGeneration(t *testing.T) {
+	db := &fakeFencingDB{}
+	f := &Fencing{db: db, table: "fencing"}
+	if err := f.RecordJobSet(t.Context(), "ab", 1, "job-ab-g0001", "uid", "token"); err != nil {
+		t.Fatal(err)
+	}
+	in := db.got
+	if *in.UpdateExpression != "SET jobset_name = :name, jobset_uid = :uid, jobset_identity_token = :token" {
+		t.Fatal(*in.UpdateExpression)
+	}
+	for _, want := range []string{"generation = :gen", "recovery_phase", "attribute_not_exists(jobset_uid)", "jobset_uid = :uid"} {
+		if !strings.Contains(*in.ConditionExpression, want) {
+			t.Fatalf("missing %s: %s", want, *in.ConditionExpression)
+		}
+	}
+	if strings.Contains(*in.UpdateExpression, "new_jobset") {
+		t.Fatal("must not alter recovery identity")
+	}
+	if stringOf(in.ExpressionAttributeValues[":uid"]) != "uid" || numberOf(in.ExpressionAttributeValues[":gen"]) != 1 {
+		t.Fatal(in)
+	}
+	db.old = item("2", "CLAIMED")
+	if err := f.RecordJobSet(t.Context(), "ab", 1, "job-ab-g0001", "uid", "token"); !errors.Is(err, model.ErrGenerationMoved) {
+		t.Fatal(err)
+	}
+}
+
+func TestRecordJobSetRejectsEmptyUIDAndPropagatesWriteErrors(t *testing.T) {
+	db := &fakeFencingDB{}
+	f := &Fencing{db: db, table: "fencing"}
+	if err := f.RecordJobSet(t.Context(), "ab", 1, "job-ab-g0001", "", "token"); err == nil || db.got != nil {
+		t.Fatal("must reject missing UID before UpdateItem")
+	}
+	db.fail = errors.New("AccessDenied")
+	if err := f.RecordJobSet(t.Context(), "ab", 1, "job-ab-g0001", "uid", "token"); err == nil || errors.Is(err, model.ErrGenerationMoved) {
+		t.Fatal(err)
+	}
+}

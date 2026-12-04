@@ -72,7 +72,7 @@ func (f *Fencing) Restart(ctx context.Context, jobID string, from int, at time.T
 		TableName: aws.String(f.table),
 		Key:       map[string]types.AttributeValue{"job_id": &types.AttributeValueMemberS{Value: jobID}},
 		UpdateExpression: aws.String("SET generation = :to, restart_requested_at = :at, " +
-			"restart_count = if_not_exists(restart_count, :zero) + :one REMOVE #owner"),
+			"restart_count = if_not_exists(restart_count, :zero) + :one REMOVE #owner, jobset_name, jobset_uid, jobset_identity_token"),
 		ConditionExpression: aws.String("generation = :from AND " +
 			"(attribute_not_exists(recovery_phase) OR recovery_phase = :completed)"),
 		ExpressionAttributeNames: map[string]string{"#owner": "owner"},
@@ -120,4 +120,32 @@ func stringOf(v types.AttributeValue) string {
 		return ""
 	}
 	return s.Value
+}
+
+// RecordJobSet binds the actual management-cluster UID to this generation, outside recovery.
+// The token also prevents a same-name replacement Pod from accepting an older UID binding.
+func (f *Fencing) RecordJobSet(ctx context.Context, jobID string, generation int, name, uid, token string) error {
+	if generation < 1 || name != model.JobSetName(jobID, generation) || uid == "" || token == "" {
+		return fmt.Errorf("invalid JobSet identity")
+	}
+	_, err := f.db.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+		TableName: aws.String(f.table), Key: map[string]types.AttributeValue{"job_id": &types.AttributeValueMemberS{Value: jobID}},
+		UpdateExpression: aws.String("SET jobset_name = :name, jobset_uid = :uid, jobset_identity_token = :token"),
+		ConditionExpression: aws.String("generation = :gen AND (attribute_not_exists(recovery_phase) OR recovery_phase = :completed) AND " +
+			"(attribute_not_exists(jobset_name) OR jobset_name = :name) AND (attribute_not_exists(jobset_uid) OR jobset_uid = :uid) AND " +
+			"(attribute_not_exists(jobset_identity_token) OR jobset_identity_token = :token)"),
+		ExpressionAttributeValues: map[string]types.AttributeValue{
+			":gen":  &types.AttributeValueMemberN{Value: strconv.Itoa(generation)},
+			":name": &types.AttributeValueMemberS{Value: name}, ":uid": &types.AttributeValueMemberS{Value: uid},
+			":token": &types.AttributeValueMemberS{Value: token}, ":completed": &types.AttributeValueMemberS{Value: "COMPLETED"},
+		},
+	})
+	var conflict *types.ConditionalCheckFailedException
+	if errors.As(err, &conflict) {
+		return fmt.Errorf("bind JobSet identity: %w", model.ErrGenerationMoved)
+	}
+	if err != nil {
+		return fmt.Errorf("record JobSet identity: %w", err)
+	}
+	return nil
 }
