@@ -16,8 +16,8 @@ type gpuService struct {
 	err error
 }
 
-func (f gpuService) AdminGPU(context.Context) (model.GPUOverview, error) {
-	return model.GPUOverview{Cluster: "onprem-manager", MetricsStatus: "no_data", Nodes: []model.GPUNode{}, Devices: []model.GPUDevice{}}, f.err
+func (f gpuService) AdminGPU(context.Context, string) (model.GPUOverview, error) {
+	return model.GPUOverview{Cluster: "eks-a", MetricsStatus: "no_data", Nodes: []model.GPUNode{}, Devices: []model.GPUDevice{}}, f.err
 }
 func TestAdminGPUHTTPResponseAndUnavailableKubernetes(t *testing.T) {
 	for _, tc := range []struct {

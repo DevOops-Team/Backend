@@ -30,7 +30,7 @@ func (h *jobHandler) adminIncidents(c *gin.Context) {
 }
 
 func (h *jobHandler) adminGPU(c *gin.Context) {
-	result, err := h.jobs.AdminGPU(c.Request.Context())
+	result, err := h.jobs.AdminGPU(c.Request.Context(), c.Query("cluster"))
 	if err != nil {
 		fail(c, err)
 		return

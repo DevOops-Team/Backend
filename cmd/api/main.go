@@ -90,7 +90,7 @@ func run() error {
 		Settings:       jobSettings,
 		NewID:          newID,
 	}, service.Deps{
-		GPUInventory: repository.NewGPUInventory(kube, cfg.GPUMetricsURL, cfg.GPUCluster),
+		GPUInventory: repository.NewGPUInventory(cfg.GPUMetricsURL, cfg.GPUClusters),
 		Objects:      repository.NewObjects(s3.NewFromConfig(awsCfg), cfg.Bucket),
 		Scheduler:    kube,
 		Records:      records,

@@ -4,13 +4,17 @@ import "time"
 
 // Counts are Kubernetes nvidia.com/gpu resource units, not physical-device utilization.
 type GPUOverview struct {
-	Cluster       string      `json:"cluster"`
-	ObservedAt    time.Time   `json:"observedAt"`
-	MetricsStatus string      `json:"metricsStatus"`
-	Nodes         []GPUNode   `json:"nodes"`
-	Devices       []GPUDevice `json:"devices"`
+	Clusters        []string    `json:"clusters"`
+	InventoryStatus string      `json:"inventoryStatus"`
+	Cluster         string      `json:"cluster"`
+	ObservedAt      time.Time   `json:"observedAt"`
+	MetricsStatus   string      `json:"metricsStatus"`
+	Nodes           []GPUNode   `json:"nodes"`
+	Devices         []GPUDevice `json:"devices"`
 }
 type GPUNode struct {
+	RequestsKnown bool     `json:"requestsKnown"`
+	ReadyKnown    bool     `json:"readyKnown"`
 	Name          string   `json:"name"`
 	Ready         bool     `json:"ready"`
 	Unschedulable bool     `json:"unschedulable"`

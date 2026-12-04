@@ -14,7 +14,7 @@ import (
 
 // JobService is what the handlers need from internal/service.JobService.
 type JobService interface {
-	AdminGPU(context.Context) (model.GPUOverview, error)
+	AdminGPU(context.Context, string) (model.GPUOverview, error)
 	TrainingIncidents(context.Context, string, string) (model.IncidentPage, error)
 	AdminIncidents(context.Context, model.IncidentQuery) (model.IncidentPage, error)
 	Options() model.TrainingOptions
