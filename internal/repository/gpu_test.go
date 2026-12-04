@@ -2,82 +2,105 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
-
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/client-go/dynamic/fake"
 )
 
-func TestGPUInventoryCountsBoundNonterminalPodsAndInitPeak(t *testing.T) {
-	node := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "v1", "kind": "Node", "metadata": map[string]any{"name": "gpu-node"}, "status": map[string]any{"capacity": map[string]any{"nvidia.com/gpu": "8"}, "allocatable": map[string]any{"nvidia.com/gpu": "7"}, "conditions": []any{map[string]any{"type": "Ready", "status": "True"}}}}}
-	pod := func(name, phase, node string, count string) *unstructured.Unstructured {
-		return &unstructured.Unstructured{Object: map[string]any{"apiVersion": "v1", "kind": "Pod", "metadata": map[string]any{"name": name, "namespace": "training", "labels": map[string]any{"devoops/job-id": "abc123"}}, "spec": map[string]any{"nodeName": node, "containers": []any{map[string]any{"name": "trainer", "resources": map[string]any{"limits": map[string]any{"nvidia.com/gpu": count}}}}}, "status": map[string]any{"phase": phase}}}
+func gpuSample(name string, value float64, labels map[string]string) metricVector {
+	m := map[string]string{"__name__": name, "cluster": "eks-a", "job": "kube-state-metrics"}
+	for k, v := range labels {
+		m[k] = v
 	}
-	active := pod("active", "Pending", "gpu-node", "1")
-	_ = unstructured.SetNestedSlice(active.Object, []any{map[string]any{"name": "init", "resources": map[string]any{"requests": map[string]any{"nvidia.com/gpu": "2"}}}}, "spec", "initContainers")
-	client := fake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{nodeGVR: "NodeList", podGVR: "PodList"}, node, active, pod("done", "Succeeded", "gpu-node", "4"), pod("unbound", "Pending", "", "4"))
-	inv := NewGPUInventory(&Kube{dyn: client}, "", "onprem-manager")
-	result, err := inv.Snapshot(context.Background())
-	if err != nil || len(result.Nodes) != 1 {
-		t.Fatalf("%+v %v", result, err)
-	}
-	n := result.Nodes[0]
-	if n.Capacity != 8 || n.Allocatable != 7 || n.Requested != 2 || n.Unallocated != 5 || len(n.Pods) != 1 {
-		t.Fatalf("%+v", n)
-	}
-	if result.MetricsStatus != "unconfigured" {
-		t.Fatal(result.MetricsStatus)
-	}
-	for _, action := range client.Actions() {
-		if action.GetVerb() != "list" {
-			t.Fatalf("GPU inventory must remain read-only: %s", action.GetVerb())
-		}
-	}
-
+	return metricVector{Metric: m, Value: []json.RawMessage{json.RawMessage(strconv.FormatInt(time.Now().Unix(), 10)), json.RawMessage(strconv.Quote(strconv.FormatFloat(value, 'f', -1, 64)))}}
 }
-
-func TestGPUMetricsAreClusterScopedAndStaleValuesAreNeverZero(t *testing.T) {
-	now := time.Now().Unix()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/prometheus/api/v1/query" || !strings.Contains(r.URL.Query().Get("query"), `cluster="onprem-manager"`) {
-			t.Errorf("bad query %s", r.URL)
+func eksFixture() []metricVector {
+	node := map[string]string{"node": "gpu-node"}
+	gpu := map[string]string{"node": "gpu-node", "resource": "nvidia_com_gpu"}
+	return []metricVector{gpuSample("up", 1, nil), gpuSample("kube_node_info", 1, node), gpuSample("kube_node_status_capacity", 2, gpu), gpuSample("kube_node_status_allocatable", 2, gpu), gpuSample("kube_node_spec_unschedulable", 0, node), gpuSample("kube_node_status_condition", 1, map[string]string{"node": "gpu-node", "condition": "Ready", "status": "true"})}
+}
+func TestEKSInventoryDeduplicatesActivePodUIDAndExcludesManager(t *testing.T) {
+	samples := eksFixture()
+	labels := map[string]string{"node": "gpu-node", "namespace": "training", "pod": "trainer-0", "uid": "current", "container": "trainer", "resource": "nvidia_com_gpu"}
+	samples = append(samples, gpuSample("kube_pod_container_resource_requests", 1, labels), gpuSample("kube_pod_container_resource_requests", 1, labels), gpuSample("kube_pod_info", 1, labels), gpuSample("kube_pod_status_phase", 1, map[string]string{"namespace": "training", "pod": "trainer-0", "uid": "current", "phase": "Running"}), gpuSample("kube_pod_labels", 1, map[string]string{"namespace": "training", "pod": "trainer-0", "uid": "current", "label_devoops_job_id": "abc123", "label_devoops_generation": "2"}))
+	old := map[string]string{"node": "gpu-node", "namespace": "training", "pod": "trainer-0", "uid": "old", "container": "trainer", "resource": "nvidia_com_gpu"}
+	samples = append(samples, gpuSample("kube_pod_container_resource_requests", 1, old), gpuSample("kube_pod_status_phase", 1, map[string]string{"namespace": "training", "pod": "trainer-0", "uid": "old", "phase": "Succeeded"}), gpuSample("kube_node_status_capacity", 99, map[string]string{"cluster": "onprem-manager", "node": "manager", "resource": "nvidia_com_gpu"}))
+	nodes, status := eksNodes(samples, "eks-a", time.Now(), false)
+	if status != "ok" || len(nodes) != 1 || nodes[0].Requested != 1 || nodes[0].Unallocated != 1 || len(nodes[0].Pods) != 1 || nodes[0].Pods[0].JobID != "abc123" || nodes[0].Pods[0].Generation != "2" {
+		t.Fatalf("%+v %s", nodes, status)
+	}
+}
+func TestEKSCollectionLossNeverBecomesZeroGPUs(t *testing.T) {
+	for _, tc := range []struct {
+		samples []metricVector
+		status  string
+	}{{nil, "no_data"}, {[]metricVector{gpuSample("up", 0, nil)}, "unavailable"}} {
+		nodes, status := eksNodes(tc.samples, "eks-a", time.Now(), false)
+		if status != tc.status || len(nodes) != 0 {
+			t.Fatalf("%+v %s", nodes, status)
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"vector","result":[{"metric":{"__name__":"DCGM_FI_DEV_GPU_UTIL","cluster":"onprem-manager","node":"gpu-node","UUID":"GPU-1","gpu":"0"},"value":[` + strconv.FormatInt(now, 10) + `,"25"]},{"metric":{"__name__":"DCGM_FI_DEV_GPU_TEMP","cluster":"onprem-manager","node":"gpu-node","UUID":"GPU-1","gpu":"0"},"value":[1,"55"]},{"metric":{"__name__":"DCGM_FI_DEV_GPU_UTIL","cluster":"eks-a","node":"gpu-node","UUID":"GPU-other"},"value":[` + strconv.FormatInt(now, 10) + `,"90"]}]}}`))
+	}
+	samples := eksFixture()
+	for i := range samples {
+		samples[i].Value[0] = json.RawMessage("1")
+	}
+	_, status := eksNodes(samples, "eks-a", time.Now(), false)
+	if status != "stale" {
+		t.Fatal(status)
+	}
+}
+func TestEKSInitGPUReservationsRemainExplicitlyUncertain(t *testing.T) {
+	samples := append(eksFixture(), gpuSample("kube_pod_init_container_resource_requests", 2, map[string]string{"namespace": "training", "pod": "init", "uid": "i", "container": "init", "node": "gpu-node", "resource": "nvidia_com_gpu"}), gpuSample("kube_pod_status_phase", 1, map[string]string{"namespace": "training", "pod": "init", "uid": "i", "phase": "Pending"}))
+	nodes, _ := eksNodes(samples, "eks-a", time.Now(), false)
+	if nodes[0].RequestsKnown {
+		t.Fatal("KSM lacks sidecar ordering; do not invent effective reservation")
+	}
+}
+func TestGPUInventoryIsOnlyClusterScopedHTTPGET(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || !strings.Contains(r.URL.Query().Get("query"), `cluster="eks-a"`) {
+			t.Errorf("not a fixed read-only EKS query: %s", r.URL)
+		}
+		samples := eksFixture()
+		if strings.Contains(r.URL.Query().Get("query"), "DCGM") {
+			samples = nil
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": map[string]any{"resultType": "vector", "result": samples}})
 	}))
 	defer server.Close()
-	inv := NewGPUInventory(nil, server.URL+"/prometheus", "onprem-manager")
-	devices, status := inv.metrics(context.Background())
+	reader := NewGPUInventory(server.URL, "eks-a,eks-b,onprem-manager")
+	result, err := reader.Snapshot(context.Background(), "eks-a")
+	if err != nil || result.Cluster != "eks-a" || len(result.Clusters) != 2 || len(result.Nodes) != 1 {
+		t.Fatalf("%+v %v", result, err)
+	}
+	if _, err = reader.Snapshot(context.Background(), "onprem-manager"); err == nil {
+		t.Fatal("manager must not be an eligible GPU target")
+	}
+}
+func TestGPUMetricsAreClusterScopedAndStaleValuesAreNeverZero(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		samples := []metricVector{gpuSample("DCGM_FI_DEV_GPU_UTIL", 25, map[string]string{"node": "gpu-node", "UUID": "GPU-1", "gpu": "0"}), gpuSample("DCGM_FI_DEV_GPU_TEMP", 55, map[string]string{"node": "gpu-node", "UUID": "GPU-1", "gpu": "0"}), gpuSample("DCGM_FI_DEV_GPU_UTIL", 90, map[string]string{"cluster": "onprem-manager", "node": "gpu-node", "UUID": "other"})}
+		samples[1].Value[0] = json.RawMessage("1")
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": map[string]any{"resultType": "vector", "result": samples}})
+	}))
+	defer server.Close()
+	reader := NewGPUInventory(server.URL, "eks-a")
+	reader.cluster = "eks-a"
+	devices, status := reader.metrics(t.Context())
 	if status != "partial" || len(devices) != 1 || devices[0].Utilization == nil || *devices[0].Utilization != 25 || devices[0].Temperature != nil {
 		t.Fatalf("%+v %s", devices, status)
 	}
 }
 
-func TestGPURequestIncludesRestartableSidecarsAndOverhead(t *testing.T) {
-	resourceContainer := func(n string, sidecar bool) map[string]any {
-		c := map[string]any{"resources": map[string]any{"requests": map[string]any{gpuResource: n}}}
-		if sidecar {
-			c["restartPolicy"] = "Always"
-		}
-		return c
-	}
-	pod := map[string]any{"spec": map[string]any{"containers": []any{resourceContainer("1", false)}, "initContainers": []any{resourceContainer("2", true), resourceContainer("4", false), resourceContainer("1", true)}, "overhead": map[string]any{gpuResource: "1"}}}
-	if count := podGPURequest(pod); count != 7 {
-		t.Fatalf("effective GPU request %d, want 7", count)
-	}
-}
-func TestGPUMetricsBackendFailureIsNotAnEmptySuccess(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(503) }))
-	defer server.Close()
-	devices, status := NewGPUInventory(nil, server.URL, "onprem-manager").metrics(t.Context())
-	if status != "error" || len(devices) != 0 {
-		t.Fatalf("%+v %s", devices, status)
+func TestStaleGPURequestsAreNotReportedAsFreeCapacity(t *testing.T) {
+	sample := gpuSample("kube_pod_container_resource_requests", 1, map[string]string{"node": "gpu-node", "namespace": "training", "pod": "old", "uid": "old", "container": "trainer", "resource": "nvidia_com_gpu"})
+	sample.Value[0] = json.RawMessage("1")
+	nodes, status := eksNodes(append(eksFixture(), sample), "eks-a", time.Now(), false)
+	if status != "partial" || nodes[0].RequestsKnown {
+		t.Fatalf("stale request shown as current zero: %+v %s", nodes, status)
 	}
 }

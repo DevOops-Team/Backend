@@ -159,7 +159,7 @@ type Config struct {
 }
 
 type GPUReader interface {
-	Snapshot(context.Context) (model.GPUOverview, error)
+	Snapshot(context.Context, string) (model.GPUOverview, error)
 }
 
 type JobService struct {

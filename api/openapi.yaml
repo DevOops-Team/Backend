@@ -34,19 +34,27 @@ paths:
   /api/admin/gpus:
     get:
       tags: [admin]
-      summary: 온프레미스 노드별 GPU 등록·요청량과 센서 현황
+      summary: 외부 EKS GPU 노드별 등록·컨테이너 요청량과 센서 현황
       operationId: getAdminGPUOverview
       description: |
-        관리 클러스터 Node 및 모든 namespace의 배치된 비종료 Pod를 읽는다. NVIDIA GPU 리소스 단위이며 물리 GPU 사용률과 다르다.
-        요청량은 init/sidecar 피크와 overhead를 포함한다. 미할당은 allocatable - requested를 0 이상으로 제한한 값이며 Ready/taint/cordon 조건을 반영한 스케줄 가능성은 아니다.
-        고정된 온프레미스 클러스터 라벨의 DCGM 지표만 읽는다. 120초 넘은 값, 비정상 값은 null로 반환한다.
-        Kubernetes 조회 실패는 502이며, 센서 수집 실패는 metricsStatus=error와 실제 Kubernetes 현황을 함께 반환한다.
+        기존 Mimir의 EKS kube-state-metrics 및 DCGM만 HTTP GET으로 조회한다. 관리 클러스터 Node/Pod나 EKS 변경 API를 호출하지 않는다.
+        GPU_CLUSTERS에 허용된 EKS 중 하나를 선택한다. 기본값은 첫 클러스터이며 다른 클러스터/온프레미스 데이터는 섞지 않는다.
+        GPU 노드만 반환한다. 현재 배치된 비종료 Pod를 UID로 연결하며 요청량은 컨테이너 요청 합계다.
+        GPU init 요청/오래된 요청 지표가 있으면 requestsKnown=false이며 참고 미할당 값을 확정하지 않는다. 스케줄러의 effective 예약량·배치 가능성을 대신하지 않는다.
+        수집 없음/오래됨/수집기 중단/조회 오류는 inventoryStatus로 구분하고 0 GPU로 간주하지 않는다. 모든 값은 120초 이내 수집만 사용한다.
+      parameters:
+        - in: query
+          name: cluster
+          description: 서버 GPU_CLUSTERS에 등록된 EKS 이름. 생략하면 첫 클러스터.
+          schema: { type: string, example: eks-a }
       responses:
         "200":
           description: 현재 등록 현황과 수집 가능한 센서 지표
           content:
             application/json:
               schema: { $ref: "#/components/schemas/GPUOverview" }
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "502":
           $ref: "#/components/responses/BadGateway"
   /healthz:
@@ -472,8 +480,12 @@ components:
   schemas:
     GPUOverview:
       type: object
-      required: [cluster, observedAt, metricsStatus, nodes, devices]
+      required: [cluster, clusters, inventoryStatus, observedAt, metricsStatus, nodes, devices]
       properties:
+        clusters:
+          type: array
+          items: { type: string }
+        inventoryStatus: { type: string, enum: [ok, partial, no_data, stale, unavailable, error, unconfigured] }
         cluster: { type: string }
         observedAt: { type: string, format: date-time }
         metricsStatus: { type: string, enum: [ok, partial, no_data, error, unconfigured] }
@@ -485,8 +497,10 @@ components:
           items: { $ref: "#/components/schemas/GPUDevice" }
     GPUNode:
       type: object
-      required: [name, ready, unschedulable, registered, product, capacity, allocatable, requested, unallocated, pods]
+      required: [name, ready, readyKnown, requestsKnown, unschedulable, registered, product, capacity, allocatable, requested, unallocated, pods]
       properties:
+        readyKnown: { type: boolean }
+        requestsKnown: { type: boolean, description: false이면 요청/참고 미할당을 현재 값으로 표시하지 않음 }
         name: { type: string }
         ready: { type: boolean }
         unschedulable: { type: boolean }
