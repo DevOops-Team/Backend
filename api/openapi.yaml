@@ -31,6 +31,24 @@ tags:
     description: 상태 확인
 
 paths:
+  /api/admin/gpus:
+    get:
+      tags: [admin]
+      summary: 온프레미스 노드별 GPU 등록·요청량과 센서 현황
+      operationId: getAdminGPUOverview
+      description: |
+        관리 클러스터 Node 및 모든 namespace의 배치된 비종료 Pod를 읽는다. NVIDIA GPU 리소스 단위이며 물리 GPU 사용률과 다르다.
+        요청량은 init/sidecar 피크와 overhead를 포함한다. 미할당은 allocatable - requested를 0 이상으로 제한한 값이며 Ready/taint/cordon 조건을 반영한 스케줄 가능성은 아니다.
+        고정된 온프레미스 클러스터 라벨의 DCGM 지표만 읽는다. 120초 넘은 값, 비정상 값은 null로 반환한다.
+        Kubernetes 조회 실패는 502이며, 센서 수집 실패는 metricsStatus=error와 실제 Kubernetes 현황을 함께 반환한다.
+      responses:
+        "200":
+          description: 현재 등록 현황과 수집 가능한 센서 지표
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GPUOverview" }
+        "502":
+          $ref: "#/components/responses/BadGateway"
   /healthz:
     get:
       tags: [health]
@@ -452,6 +470,58 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    GPUOverview:
+      type: object
+      required: [cluster, observedAt, metricsStatus, nodes, devices]
+      properties:
+        cluster: { type: string }
+        observedAt: { type: string, format: date-time }
+        metricsStatus: { type: string, enum: [ok, partial, no_data, error, unconfigured] }
+        nodes:
+          type: array
+          items: { $ref: "#/components/schemas/GPUNode" }
+        devices:
+          type: array
+          items: { $ref: "#/components/schemas/GPUDevice" }
+    GPUNode:
+      type: object
+      required: [name, ready, unschedulable, registered, product, capacity, allocatable, requested, unallocated, pods]
+      properties:
+        name: { type: string }
+        ready: { type: boolean }
+        unschedulable: { type: boolean }
+        registered: { type: boolean }
+        product: { type: string }
+        capacity: { type: integer, format: int64 }
+        allocatable: { type: integer, format: int64 }
+        requested: { type: integer, format: int64 }
+        unallocated: { type: integer, format: int64 }
+        pods:
+          type: array
+          items: { $ref: "#/components/schemas/GPUPod" }
+    GPUPod:
+      type: object
+      required: [namespace, name, jobId, generation, phase, requested]
+      properties:
+        namespace: { type: string }
+        name: { type: string }
+        jobId: { type: string }
+        generation: { type: string }
+        phase: { type: string }
+        requested: { type: integer, format: int64 }
+    GPUDevice:
+      type: object
+      required: [node, uuid, index, product, sampledAt, utilization, memoryUsedMiB, memoryFreeMiB, temperature]
+      properties:
+        node: { type: string }
+        uuid: { type: string }
+        index: { type: string }
+        product: { type: string }
+        sampledAt: { type: string, format: date-time }
+        utilization: { type: number, nullable: true }
+        memoryUsedMiB: { type: number, nullable: true }
+        memoryFreeMiB: { type: number, nullable: true }
+        temperature: { type: number, nullable: true }
     IncidentPage:
       type: object
       required: [items, nextCursor]

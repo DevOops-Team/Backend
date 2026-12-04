@@ -9,6 +9,8 @@ import (
 )
 
 type Config struct {
+	GPUMetricsURL string // Prometheus-compatible query base, e.g. Mimir /prometheus
+	GPUCluster    string // fixed cluster label matching the onprem Kubernetes client
 	ListenAddr    string // LISTEN_ADDR
 	AllowedOrigin string // ALLOWED_ORIGIN: the frontend, the only CORS origin
 	Region        string // AWS_REGION
@@ -45,6 +47,8 @@ func Load(getenv func(string) string) (Config, error) {
 		return fallback
 	}
 	cfg := Config{
+		GPUMetricsURL:  getenv("GPU_METRICS_URL"),
+		GPUCluster:     get("GPU_CLUSTER", "onprem-manager"),
 		ListenAddr:     get("LISTEN_ADDR", ":8080"),
 		AllowedOrigin:  get("ALLOWED_ORIGIN", "http://localhost:5173"),
 		Region:         get("AWS_REGION", "us-east-2"),

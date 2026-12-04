@@ -90,13 +90,14 @@ func run() error {
 		Settings:       jobSettings,
 		NewID:          newID,
 	}, service.Deps{
-		Objects:   repository.NewObjects(s3.NewFromConfig(awsCfg), cfg.Bucket),
-		Scheduler: kube,
-		Records:   records,
-		Fencing:   fencing,
-		Lifecycle: lifecycle,
-		Events:    timelineStore,
-		Record:    timelineStore,
+		GPUInventory: repository.NewGPUInventory(kube, cfg.GPUMetricsURL, cfg.GPUCluster),
+		Objects:      repository.NewObjects(s3.NewFromConfig(awsCfg), cfg.Bucket),
+		Scheduler:    kube,
+		Records:      records,
+		Fencing:      fencing,
+		Lifecycle:    lifecycle,
+		Events:       timelineStore,
+		Record:       timelineStore,
 	})
 
 	// Management-cluster steps (Kueue quota, MultiKueue dispatch, finish) for the job timeline.
