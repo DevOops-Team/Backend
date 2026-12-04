@@ -76,7 +76,7 @@ func TestOptionsListNamedDatasetsAndTheyPassValidation(t *testing.T) {
 	}
 	s := NewJobService(Config{Settings: cfg}, Deps{})
 	named := s.Options().NamedDatasets
-	if len(named) != 1 || named[0] != (model.NamedDataset{Name: "devoops", ID: "qwen25-14b-wikitext103", Version: 1}) {
+	if len(named) != 2 || named[0] != (model.NamedDataset{Name: "devoops", ID: "qwen25-14b-wikitext103", Version: 1}) {
 		t.Fatalf("namedDatasets = %+v, want devoops → qwen25-14b-wikitext103 v1", named)
 	}
 	spec := model.SubmitSpec{Name: named[0].Name, Strategy: "fsdp", Finetune: "qlora", GPUs: 2,
@@ -152,5 +152,42 @@ func TestEventsStillShowsClusterStepsWhenTheDatabaseFails(t *testing.T) {
 	got, err := service(fakeScheduler{}, fakeRecords{err: errors.New("down")}, ev).Events(t.Context(), "0cb3b0c3")
 	if err != nil || len(got) != 1 {
 		t.Errorf("events = %+v err %v", got, err)
+	}
+}
+
+func TestYoloPresetUsesDetectionDefaultsAndRejectsUnsupportedMethods(t *testing.T) {
+	cfg, err := settings.Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewJobService(Config{Settings: cfg}, Deps{})
+	found := false
+	for _, d := range s.Options().NamedDatasets {
+		if d.Name == "yolo" && d.ID == "yolo26n-visdrone" && d.Version == 1 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("yolo S3 preset is missing")
+	}
+	base := model.SubmitSpec{Name: "yolo", GPUs: 1, Dataset: &model.SpecDataset{ID: "yolo26n-visdrone", Version: 1}}
+	st, method, hp, err := s.validate(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st != "ddp" || method != "full" || hp.LearningRate != 0.0001 || hp.Epochs != 20 || hp.WarmupSteps != 0 {
+		t.Fatalf("wrong detection defaults: %s %s %+v", st, method, hp)
+	}
+	for _, strategy := range []string{"fsdp"} {
+		bad := base
+		bad.Strategy = strategy
+		if _, _, _, err := s.validate(bad); err == nil {
+			t.Fatal("accepted FSDP for YOLO")
+		}
+	}
+	bad := base
+	bad.Finetune = "qlora"
+	if _, _, _, err := s.validate(bad); err == nil {
+		t.Fatal("accepted QLoRA for YOLO")
 	}
 }

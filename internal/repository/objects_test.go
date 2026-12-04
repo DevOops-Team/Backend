@@ -31,3 +31,15 @@ func TestPresignSavesUnderTheFileNameAndExpires(t *testing.T) {
 		t.Errorf("presigned URL = %s", raw)
 	}
 }
+
+func TestPresignAllowsInlineJPEGComparison(t *testing.T) {
+	client := s3.New(s3.Options{Region: "us-east-2", Credentials: aws.NewCredentialsCache(credentials.NewStaticCredentialsProvider("AKIDEXAMPLE", "secret", ""))})
+	raw, err := NewObjects(client, "bucket").Presign(t.Context(), "jobs/id/yolo-before-01.jpg", "yolo-before-01.jpg", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(raw)
+	if u.Query().Get("response-content-type") != "image/jpeg" || !strings.HasPrefix(u.Query().Get("response-content-disposition"), "inline;") {
+		t.Fatal("comparison image must render inline")
+	}
+}

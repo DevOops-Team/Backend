@@ -127,11 +127,15 @@ func invalidRange(err error) bool {
 // stops working when the backend's Roles Anywhere session (at most 1 hour) expires, so callers sign at
 // request time with a short ttl. S3 checks the signature when the download starts, not while it runs.
 func (o *Objects) Presign(ctx context.Context, key, filename string, ttl time.Duration) (string, error) {
+	disposition, contentType := "attachment", "application/octet-stream"
+	if strings.HasPrefix(filename, "yolo-") && strings.HasSuffix(filename, ".jpg") {
+		disposition, contentType = "inline", "image/jpeg"
+	}
 	req, err := o.presigner.PresignGetObject(ctx, &s3.GetObjectInput{
 		Bucket:                     aws.String(o.bucket),
 		Key:                        aws.String(key),
-		ResponseContentDisposition: aws.String(mime.FormatMediaType("attachment", map[string]string{"filename": filename})),
-		ResponseContentType:        aws.String("application/octet-stream"),
+		ResponseContentDisposition: aws.String(mime.FormatMediaType(disposition, map[string]string{"filename": filename})),
+		ResponseContentType:        aws.String(contentType),
 	}, s3.WithPresignExpires(ttl))
 	if err != nil {
 		return "", err
