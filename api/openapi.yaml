@@ -25,6 +25,8 @@ tags:
     description: 작업이 저장한 파일 보기
   - name: model
     description: 학습이 끝난 작업의 최종 모델 (마지막 승인 체크포인트, ADR-30) 내려받기. 파일은 S3 presigned URL로 직접 받는다
+  - name: admin
+    description: 전체 장애·복구 조회 (표시 범위 분리, 기존 데모 API와 같이 인증 없음)
   - name: health
     description: 상태 확인
 
@@ -348,8 +350,60 @@ paths:
         "409": { $ref: "#/components/responses/NotFinished" }
         "502": { $ref: "#/components/responses/BadGateway" }
 
+  /api/jobs/{id}/incidents:
+    get:
+      tags: [jobs]
+      operationId: getTrainingIncidents
+      summary: 해당 작업의 사용자 오류 거절 사건
+      description: gpu.fault 토픽의 fault.detected 중 category=app, suggested_action=refuse이고 작업·세대가 유효한 사건만 반환한다. 원인을 실패 상태로 추정하지 않는다.
+      parameters:
+        - $ref: "#/components/parameters/JobID"
+        - $ref: "#/components/parameters/IncidentCursor"
+      responses:
+        "200":
+          description: 최신순 거절 사건과 다음 페이지 커서
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IncidentPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+
+  /api/admin/incidents:
+    get:
+      tags: [admin]
+      operationId: getAdminIncidents
+      summary: 전체 장애·복구 사건 및 작업별 실행 흐름
+      description: 작업 미연결 사건도 포함한다. includeLifecycle=true는 jobId 또는 recoveryId가 필요하며 동일 작업의 전체 세대를 세대 번호와 함께 반환한다. 서로 다른 작업을 노드·시간만으로 연결하지 않는다. DB 미설정·마이그레이션 누락은 오류다.
+      parameters:
+        - $ref: "#/components/parameters/IncidentCursor"
+        - name: jobId
+          in: query
+          schema: { type: string, pattern: "^[0-9a-z]+$" }
+        - name: recoveryId
+          in: query
+          schema: { type: string, maxLength: 256 }
+        - name: origin
+          in: query
+          schema: { type: string, enum: [user, platform, injected, unknown] }
+        - name: includeLifecycle
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: 최신순 사건 100개 이하 및 다음 페이지 커서
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IncidentPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+
 components:
   parameters:
+    IncidentCursor:
+      name: cursor
+      in: query
+      description: 이전 응답의 nextCursor. 필터를 바꾸면 처음부터 조회한다.
+      schema: { type: string, maxLength: 1024 }
     JobID:
       name: id
       in: path
@@ -398,6 +452,36 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    IncidentPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/IncidentEvent" }
+        nextCursor: { type: string, nullable: true }
+    IncidentEvent:
+      type: object
+      required: [id, type, time, generation, topic, suggestedAction, cluster, node, source, class, origin, category, recoveryId, phase, reason, message]
+      properties:
+        id: { type: string }
+        type: { type: string, example: fault.detected }
+        time: { type: string, format: date-time }
+        jobId: { type: string }
+        generation: { type: integer, nullable: true }
+        topic: { type: string, example: gpu.fault }
+        suggestedAction: { type: string, example: refuse }
+        cluster: { type: string }
+        node: { type: string }
+        source: { type: string }
+        class: { type: string, enum: [failure, recovery, lifecycle] }
+        origin: { type: string, enum: [user, platform, injected, unknown] }
+        category: { type: string }
+        recoveryId: { type: string }
+        phase: { type: string }
+        reason: { type: string }
+        message: { type: string }
+
     Error:
       type: object
       required: [error, code]

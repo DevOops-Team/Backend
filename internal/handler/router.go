@@ -14,6 +14,8 @@ import (
 
 // JobService is what the handlers need from internal/service.JobService.
 type JobService interface {
+	TrainingIncidents(context.Context, string, string) (model.IncidentPage, error)
+	AdminIncidents(context.Context, model.IncidentQuery) (model.IncidentPage, error)
 	Options() model.TrainingOptions
 	Submit(ctx context.Context, spec model.SubmitSpec, src service.UploadSource) (model.CreatedJob, error)
 	CreateUpload(ctx context.Context, req model.UploadRequest) (model.UploadTicket, error)
@@ -49,6 +51,8 @@ func NewRouter(jobs JobService, allowedOrigin string) *gin.Engine {
 	r.POST("/api/jobs/:id/stop", h.stop)
 	r.POST("/api/jobs/:id/restart", h.restart)
 	r.GET("/api/jobs/:id/events", h.events)
+	r.GET("/api/jobs/:id/incidents", h.trainingIncidents)
+	r.GET("/api/admin/incidents", h.adminIncidents)
 	r.GET("/api/jobs/:id/files", h.files)
 	r.GET("/api/jobs/:id/files/:kind/:name", h.file)
 	r.GET("/api/jobs/:id/model", h.model)
