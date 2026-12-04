@@ -167,7 +167,7 @@ func TestYoloPresetUsesDetectionDefaultsAndRejectsUnsupportedMethods(t *testing.
 	s := NewJobService(Config{Settings: cfg}, Deps{})
 	found := false
 	for _, d := range s.Options().NamedDatasets {
-		if d.Name == "yolo" && d.ID == "yolo26n-visdrone" && d.Version == 1 {
+		if d.Name == "yolo" && d.ID == "yolo26n-visdrone" && d.Version == 2 {
 			found = true
 		}
 	}
