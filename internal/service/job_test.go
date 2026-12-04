@@ -195,3 +195,7 @@ func TestYoloPresetUsesDetectionDefaultsAndRejectsUnsupportedMethods(t *testing.
 		t.Fatal("accepted QLoRA for YOLO")
 	}
 }
+
+func (f fakeRecords) Incidents(context.Context, model.IncidentQuery) ([]model.IncidentEvent, error) {
+	return nil, f.err
+}

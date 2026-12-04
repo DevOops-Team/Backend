@@ -1,0 +1,30 @@
+package handler
+
+import (
+	"net/http"
+
+	"github.com/DevOops-Team/Backend/internal/model"
+	"github.com/gin-gonic/gin"
+)
+
+func (h *jobHandler) trainingIncidents(c *gin.Context) {
+	page, err := h.jobs.TrainingIncidents(c.Request.Context(), c.Param("id"), c.Query("cursor"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, page)
+}
+func (h *jobHandler) adminIncidents(c *gin.Context) {
+	lifecycle := c.Query("includeLifecycle")
+	if lifecycle != "" && lifecycle != "true" && lifecycle != "false" {
+		bad(c, "invalid includeLifecycle")
+		return
+	}
+	page, err := h.jobs.AdminIncidents(c.Request.Context(), model.IncidentQuery{JobID: c.Query("jobId"), Origin: c.Query("origin"), RecoveryID: c.Query("recoveryId"), Cursor: c.Query("cursor"), IncludeLifecycle: lifecycle == "true"})
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, page)
+}

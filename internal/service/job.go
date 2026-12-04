@@ -71,6 +71,7 @@ type Scheduler interface {
 // PostgreSQL gpuf_data, read as backend_ro): status · worker · progress · last approved checkpoint, and
 // each generation and checkpoint for the timeline (service/jobview).
 type JobRecords interface {
+	Incidents(context.Context, model.IncidentQuery) ([]model.IncidentEvent, error)
 	Statuses(ctx context.Context, ids []string) ([]model.StatusRow, error)
 	History(ctx context.Context, jobID string) ([]model.RunRecord, []model.CheckpointRecord, error)
 	// FinalCheckpoint returns the newest approved checkpoint, or nil when the job has none.
@@ -889,6 +890,7 @@ func (s *JobService) Events(ctx context.Context, id string) ([]model.JobEvent, e
 	}
 	// Keys start with a fixed-width UTC time, so they sort in time order.
 	slices.SortFunc(out, func(a, b model.JobEvent) int { return strings.Compare(a.Key, b.Key) })
+
 	return out, nil
 }
 
