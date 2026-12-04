@@ -24,9 +24,11 @@ type submittingScheduler struct {
 	err error
 }
 
-func (f submittingScheduler) Submit(_ context.Context, js *unstructured.Unstructured) error {
+func (f submittingScheduler) Submit(_ context.Context, js *unstructured.Unstructured) (*unstructured.Unstructured, error) {
 	*f.got = append(*f.got, js)
-	return f.err
+	created := js.DeepCopy()
+	created.SetUID("restart-uid")
+	return created, f.err
 }
 
 type restartFencing struct {
@@ -194,5 +196,53 @@ func TestRestartJobSetChangesOnlyTheGeneration(t *testing.T) {
 	trainer := spec["containers"].([]any)[0].(map[string]any)
 	if !strings.Contains(trainer["args"].([]any)[0].(string), "--master-addr="+name+"-workers-0-0."+name) {
 		t.Errorf("trainer master address not moved: %v", trainer["args"])
+	}
+}
+
+func TestRestartRecordsTheNewGenerationUIDBeforeReportingSuccess(t *testing.T) {
+	for _, fail := range []error{nil, errors.New("throttled")} {
+		svc, _, _, events := restartService(t, model.StatusCancelled, nil, nil)
+		fence := &identityFencing{err: fail}
+		svc.fencing = fence
+		err := svc.Restart(t.Context(), modelJob)
+		if (err != nil) != (fail != nil) {
+			t.Fatal(err)
+		}
+		if fence.gen != 3 || fence.name != model.JobSetName(modelJob, 3) || fence.uid != "restart-uid" || fence.token == "" {
+			t.Fatalf("binding %+v", fence)
+		}
+		if fail != nil && len(*events) != 0 {
+			t.Fatal("recorded restart success before binding")
+		}
+	}
+}
+
+type existingIdentityScheduler struct {
+	fakeScheduler
+	existing *unstructured.Unstructured
+}
+
+func (s existingIdentityScheduler) Submit(context.Context, *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+	return s.existing, model.ErrAlreadyExists
+}
+func TestRestartRetryBindsTheExistingUIDAndTokenRatherThanTheNewRequest(t *testing.T) {
+	svc, _, _, _ := restartService(t, model.StatusCancelled, nil, nil)
+	var orig map[string]any
+	if err := json.Unmarshal([]byte(storedJobSet(t)), &orig); err != nil {
+		t.Fatal(err)
+	}
+	existing := restartJobSet(orig, modelJob, 3, restartAt)
+	if err := jobspec.GateIdentity(existing, "existing-token"); err != nil {
+		t.Fatal(err)
+	}
+	existing.SetUID("existing-uid")
+	svc.sched = existingIdentityScheduler{fakeScheduler{statuses: []model.JobStatus{{ID: modelJob, Generation: 2, Status: model.StatusCancelled, CreatedAt: t0}}}, existing}
+	fence := &identityFencing{}
+	svc.fencing = fence
+	if err := svc.Restart(t.Context(), modelJob); err != nil {
+		t.Fatal(err)
+	}
+	if fence.uid != "existing-uid" || fence.token != "existing-token" {
+		t.Fatalf("binding %+v", fence)
 	}
 }

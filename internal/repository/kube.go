@@ -49,12 +49,16 @@ func NewKube(kubeconfig, kubeContext, namespace string) (*Kube, error) {
 	return &Kube{dyn: dyn, namespace: namespace}, nil
 }
 
-func (c *Kube) Submit(ctx context.Context, js *unstructured.Unstructured) error {
-	_, err := c.dyn.Resource(JobSetGVR).Namespace(c.namespace).Create(ctx, js, metav1.CreateOptions{})
+func (c *Kube) Submit(ctx context.Context, js *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+	created, err := c.dyn.Resource(JobSetGVR).Namespace(c.namespace).Create(ctx, js, metav1.CreateOptions{})
 	if apierrors.IsAlreadyExists(err) {
-		return fmt.Errorf("%w: %s", model.ErrAlreadyExists, err.Error())
+		existing, getErr := c.dyn.Resource(JobSetGVR).Namespace(c.namespace).Get(ctx, js.GetName(), metav1.GetOptions{})
+		if getErr != nil {
+			return nil, fmt.Errorf("get existing JobSet: %w", getErr)
+		}
+		return existing, fmt.Errorf("%w: %s", model.ErrAlreadyExists, err.Error())
 	}
-	return err
+	return created, err
 }
 
 func (c *Kube) List(ctx context.Context) ([]model.JobStatus, error) {

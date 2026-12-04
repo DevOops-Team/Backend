@@ -30,9 +30,11 @@ func (b bucketObjects) Put(_ context.Context, key string, body io.Reader) error 
 
 type submitted struct{ js *unstructured.Unstructured }
 
-func (s *submitted) Submit(_ context.Context, js *unstructured.Unstructured) error {
+func (s *submitted) Submit(_ context.Context, js *unstructured.Unstructured) (*unstructured.Unstructured, error) {
 	s.js = js
-	return nil
+	created := js.DeepCopy()
+	created.SetUID("test-uid")
+	return created, nil
 }
 func (s *submitted) List(context.Context) ([]model.JobStatus, error)           { return nil, nil }
 func (s *submitted) Delete(context.Context, string) error                      { return nil }
@@ -408,5 +410,41 @@ func TestSubmitEventCheckpointIntervalMatchesStoredConfig(t *testing.T) {
 				t.Fatal("response config differs from stored config")
 			}
 		})
+	}
+}
+
+func (noFencing) RecordJobSet(context.Context, string, int, string, string, string) error { return nil }
+
+type identityFencing struct {
+	noFencing
+	gen              int
+	name, uid, token string
+	err              error
+}
+
+func (f *identityFencing) RecordJobSet(_ context.Context, _ string, gen int, name, uid, token string) error {
+	f.gen, f.name, f.uid, f.token = gen, name, uid, token
+	return f.err
+}
+
+func TestSubmitRecordsCreatedUIDAndDoesNotReportSuccessOnBindingFailure(t *testing.T) {
+	for _, fail := range []error{nil, errors.New("AccessDenied")} {
+		objs := fakeObjects{fixedPrefix + "manifest.json": fixedManifest(t, nil), fixedPrefix + "code/train.py": fixedTrain}
+		scheduler := &submitted{}
+		svc := submitService(t, objs, scheduler)
+		fence := &identityFencing{err: fail}
+		svc.fencing = fence
+		var events []model.SubmittedEvent
+		svc.lifecycle = capturedLifecycle{&events}
+		_, err := svc.Submit(t.Context(), fixedSpec(), &parts{})
+		if (err != nil) != (fail != nil) {
+			t.Fatal(err)
+		}
+		if fence.gen != 1 || fence.uid != "test-uid" || fence.name != scheduler.js.GetName() || fence.token == "" {
+			t.Fatalf("binding %+v", fence)
+		}
+		if len(events) != map[bool]int{true: 0, false: 1}[fail != nil] {
+			t.Fatal(events)
+		}
 	}
 }

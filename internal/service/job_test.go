@@ -16,7 +16,11 @@ var t0 = time.Date(2026, 11, 16, 1, 0, 0, 0, time.UTC)
 
 type fakeScheduler struct{ statuses []model.JobStatus }
 
-func (f fakeScheduler) Submit(context.Context, *unstructured.Unstructured) error  { return nil }
+func (f fakeScheduler) Submit(_ context.Context, js *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+	js = js.DeepCopy()
+	js.SetUID("test-uid")
+	return js, nil
+}
 func (f fakeScheduler) List(context.Context) ([]model.JobStatus, error)           { return f.statuses, nil }
 func (f fakeScheduler) Delete(context.Context, string) error                      { return nil }
 func (f fakeScheduler) Stop(context.Context, string, time.Time) ([]string, error) { return nil, nil }
