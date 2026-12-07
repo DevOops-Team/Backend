@@ -1,0 +1,55 @@
+package handler
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/DevOops-Team/Backend/internal/model"
+)
+
+type holdTestService struct {
+	calls int
+	actor string
+	input model.HoldRequest
+}
+
+func (s *holdTestService) Get(_ context.Context, id string) (model.HoldStatus, error) {
+	s.calls++
+	return model.HoldStatus{EventID: id}, nil
+}
+
+func (s *holdTestService) Request(_ context.Context, _ string, actor string, in model.HoldRequest) (*model.HoldRequestStatus, error) {
+	s.calls++
+	s.actor = actor
+	s.input = in
+	return &model.HoldRequestStatus{ID: in.ID, Action: in.Action, State: "published"}, nil
+}
+
+func TestHoldRoutesRequireOperatorAndUseServerIdentity(t *testing.T) {
+	const token = "test-operator-key-with-enough-bytes"
+	const body = `{"requestId":"0132e2d2-bb81-4222-8f8a-9a4060904c5d","action":"recheck_placement","generation":2,"holdRecordedAt":100,"actor":"spoofed"}`
+	s := &holdTestService{}
+	r := NewRouterWithHolds(nil, "", HoldControl{Service: s, Actor: "operator", Token: token})
+	for _, tc := range []struct {
+		auth string
+		want int
+	}{{"", 401}, {"Bearer wrong", 401}, {"Bearer " + token, 202}} {
+		req := httptest.NewRequest(http.MethodPost, "/api/admin/holds/original/requests", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", tc.auth)
+		out := httptest.NewRecorder()
+		r.ServeHTTP(out, req)
+		if out.Code != tc.want {
+			t.Fatalf("status = %d, want %d: %s", out.Code, tc.want, out.Body.String())
+		}
+	}
+	if s.calls != 1 || s.actor != "operator" || s.input.Action != model.HoldPlacement {
+		t.Fatalf("unexpected service invocation: %+v", s)
+	}
+	if got := get(NewRouter(nil, ""), "/api/admin/holds/original").Code; got != http.StatusServiceUnavailable {
+		t.Fatalf("disabled HOLD route = %d", got)
+	}
+}

@@ -40,6 +40,10 @@ type JobService interface {
 // NewRouter wires middleware and routes. The API routes must match api/openapi.yaml
 // (TestOpenAPISpecMatchesRoutes); the docs routes are not part of the API.
 func NewRouter(jobs JobService, allowedOrigin string) *gin.Engine {
+	return NewRouterWithHolds(jobs, allowedOrigin, HoldControl{})
+}
+
+func NewRouterWithHolds(jobs JobService, allowedOrigin string, holds HoldControl) *gin.Engine {
 	r := gin.New()
 	r.Use(middleware.Logger(), gin.Recovery(), middleware.CORS(allowedOrigin))
 	if err := r.SetTrustedProxies(nil); err != nil { // no proxy in front; ignore X-Forwarded-For
@@ -62,6 +66,8 @@ func NewRouter(jobs JobService, allowedOrigin string) *gin.Engine {
 	r.GET("/api/jobs/:id/incidents", h.trainingIncidents)
 	r.GET("/api/admin/incidents", h.adminIncidents)
 	r.GET("/api/admin/gpus", h.adminGPU)
+	r.GET("/api/admin/holds/:eventId", holds.protect, holds.get)
+	r.POST("/api/admin/holds/:eventId/requests", holds.protect, holds.request)
 	r.GET("/api/jobs/:id/files", h.files)
 	r.GET("/api/jobs/:id/files/:kind/:name", h.file)
 	r.GET("/api/jobs/:id/model", h.model)
