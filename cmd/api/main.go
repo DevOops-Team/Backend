@@ -98,6 +98,7 @@ func run() error {
 		Lifecycle:    lifecycle,
 		Events:       timelineStore,
 		Record:       timelineStore,
+		Loss:         repository.NewLossMetrics(cfg.GPUMetricsURL),
 	})
 
 	// Management-cluster steps (Kueue quota, MultiKueue dispatch, finish) for the job timeline.

@@ -153,6 +153,16 @@ func (h *jobHandler) events(c *gin.Context) {
 	c.JSON(http.StatusOK, events)
 }
 
+// loss returns the step-loss moving-average curve the job screen draws (GPU-367).
+func (h *jobHandler) loss(c *gin.Context) {
+	loss, err := h.jobs.Loss(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, loss)
+}
+
 func (h *jobHandler) files(c *gin.Context) {
 	files, err := h.jobs.Files(c.Request.Context(), c.Param("id"))
 	if err != nil {
