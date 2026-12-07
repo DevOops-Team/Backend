@@ -288,6 +288,27 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "502": { $ref: "#/components/responses/BadGateway" }
 
+  /api/jobs/{id}/loss:
+    get:
+      tags: [jobs]
+      summary: loss 이동평균 곡선 (step 순)
+      operationId: getJobLoss
+      description: |
+        학습 화면 그래프용 (GPU-367). 단일 step loss는 작은 배치마다 크게 튀어서 이동평균을 준다.
+        지표 저장소(GPU_METRICS_URL)의 `train_current_step`과 `train_loss_avg`(최근 100 step 평균)를 같은 시각끼리 묶는다.
+        `train_loss_avg`가 없는 예전 trainer 이미지 작업은 수집한 `train_loss`의 5분 평균(`time_average`)을 쓴다.
+        재개한 세대와 겹치는 step은 나중 세대 값이다. 지표 주소가 없거나 아직 표본이 없으면 `source: none`과 빈 배열.
+      parameters:
+        - $ref: "#/components/parameters/JobID"
+      responses:
+        "200":
+          description: loss 곡선
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LossHistory" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+
   /api/jobs/{id}/files:
     get:
       tags: [files]
@@ -908,6 +929,23 @@ components:
         lastCheckpointStep: { type: integer, format: int64 }
         nodeName: { type: string }
         updatedAt: { type: string, format: date-time }
+
+    LossHistory:
+      type: object
+      required: [source, points]
+      properties:
+        source:
+          type: string
+          enum: [step_average, time_average, none]
+          description: "step_average: 최근 100 step 평균 · time_average: 최근 5분 표본 평균 (예전 trainer 이미지) · none: 곡선 없음"
+        points:
+          type: array
+          items:
+            type: object
+            required: [step, loss]
+            properties:
+              step: { type: integer, format: int64 }
+              loss: { type: number }
 
     JobEvent:
       type: object
