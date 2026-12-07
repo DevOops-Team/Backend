@@ -774,6 +774,9 @@ components:
         category: { type: string }
         recoveryAction: { type: string, description: 복구 컨트롤러가 기록한 실제 판정 액션. 구 DB 뷰에서는 생략됨, example: RETRY_GROUP }
         recoveryState: { type: string, description: 복구 컨트롤러가 기록한 실행 결과. stage와 별도, example: RECOVERED }
+        sourceEventId: { type: string, description: 결과를 발생시킨 원본 사건 ID }
+        faultEventId: { type: string, description: 명시적으로 연결된 장애 사건 ID }
+        dedupKey: { type: string, description: 분류기가 기록한 동일 장애 연결 키 }
         recoveryId: { type: string }
         phase: { type: string }
         reason: { type: string }
