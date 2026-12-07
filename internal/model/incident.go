@@ -3,6 +3,8 @@ package model
 import "time"
 
 type IncidentEvent struct {
+	RecoveryAction  string    `json:"recoveryAction,omitempty"`
+	RecoveryState   string    `json:"recoveryState,omitempty"`
 	Topic           string    `json:"topic"`
 	SuggestedAction string    `json:"suggestedAction"`
 	ID              string    `json:"id"`

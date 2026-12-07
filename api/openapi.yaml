@@ -772,6 +772,8 @@ components:
         class: { type: string, enum: [failure, recovery, lifecycle] }
         origin: { type: string, enum: [user, platform, injected, unknown] }
         category: { type: string }
+        recoveryAction: { type: string, description: 복구 컨트롤러가 기록한 실제 판정 액션. 구 DB 뷰에서는 생략됨, example: RETRY_GROUP }
+        recoveryState: { type: string, description: 복구 컨트롤러가 기록한 실행 결과. stage와 별도, example: RECOVERED }
         recoveryId: { type: string }
         phase: { type: string }
         reason: { type: string }
