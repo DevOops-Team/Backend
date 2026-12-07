@@ -15,8 +15,10 @@ func (r *JobRecords) Incidents(ctx context.Context, q model.IncidentQuery) ([]mo
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
 	rows, err := r.pool.Query(ctx, `SELECT event_id,event_type,occurred_at,COALESCE(job_id,''),generation,
- COALESCE(cluster,''),COALESCE(node,''),COALESCE(source,''),event_class,origin,category,topic,suggested_action,recovery_id,phase,reason,message
- FROM data.v_ui_incident_events
+ COALESCE(cluster,''),COALESCE(node,''),COALESCE(source,''),event_class,origin,category,topic,suggested_action,recovery_id,phase,reason,message,
+ COALESCE(to_jsonb(v)->>'recovery_action',''),COALESCE(to_jsonb(v)->>'recovery_state',''),
+ COALESCE(to_jsonb(v)->>'source_event_id',''),COALESCE(to_jsonb(v)->>'fault_event_id',''),COALESCE(to_jsonb(v)->>'dedup_key','')
+ FROM data.v_ui_incident_events v
  WHERE ($1='' OR job_id=$1) AND ($2='' OR origin=$2) AND ($3='' OR recovery_id=$3)
  AND ($4 OR event_class<>'lifecycle') AND ($5::timestamptz IS NULL OR (occurred_at,event_id)<($5,$6))
  ORDER BY occurred_at DESC,event_id DESC LIMIT $7`, q.JobID, q.Origin, q.RecoveryID, q.IncludeLifecycle, q.Before, q.BeforeID, q.Limit)
@@ -27,7 +29,7 @@ func (r *JobRecords) Incidents(ctx context.Context, q model.IncidentQuery) ([]mo
 	out := []model.IncidentEvent{}
 	for rows.Next() {
 		var e model.IncidentEvent
-		if err := rows.Scan(&e.ID, &e.Type, &e.Time, &e.JobID, &e.Generation, &e.Cluster, &e.Node, &e.Source, &e.Class, &e.Origin, &e.Category, &e.Topic, &e.SuggestedAction, &e.RecoveryID, &e.Phase, &e.Reason, &e.Message); err != nil {
+		if err := rows.Scan(&e.ID, &e.Type, &e.Time, &e.JobID, &e.Generation, &e.Cluster, &e.Node, &e.Source, &e.Class, &e.Origin, &e.Category, &e.Topic, &e.SuggestedAction, &e.RecoveryID, &e.Phase, &e.Reason, &e.Message, &e.RecoveryAction, &e.RecoveryState, &e.SourceEventID, &e.FaultEventID, &e.DedupKey); err != nil {
 			return nil, err
 		}
 		out = append(out, e)
