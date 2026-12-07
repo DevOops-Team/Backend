@@ -49,13 +49,16 @@ func (l *Lifecycle) Submitted(ctx context.Context, e model.SubmittedEvent) error
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
-	defer cancel()
-	res := l.client.ProduceSync(ctx, &kgo.Record{Topic: l.topic, Key: []byte(key), Value: body})
-	if err := res.FirstErr(); err != nil {
+	if err := l.publish(ctx, l.topic, key, body); err != nil {
 		return fmt.Errorf("publish job.submitted: %w", err)
 	}
 	return nil
+}
+
+func (l *Lifecycle) publish(ctx context.Context, topic, key string, body []byte) error {
+	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
+	defer cancel()
+	return l.client.ProduceSync(ctx, &kgo.Record{Topic: topic, Key: []byte(key), Value: body}).FirstErr()
 }
 
 func (l *Lifecycle) Close() {

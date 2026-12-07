@@ -119,3 +119,16 @@ Admin의 GPU 요청 Pod·작업 버튼은 **Admin 내부의 해당 Job 전체 �
 Gitops는 이전 GPU 현황 전용 관리 클러스터 nodes/pods ClusterRole/Binding을 제거하고 GPU_CLUSTERS를 설정한다. 이 변경은 Mimir 조회만 하므로 새 EKS RBAC/IAM/credential이 필요 없다. 기존 GPU_METRICS_URL을 사용하므로 Backend(기본 EKS 목록으로 전환) → Gitops(이전 온프레 조회 권한 제거·EKS 목록 설정) → Frontend 순서로 적용한다. 구 Backend가 쓰던 권한을 먼저 제거하지 않는다. EKS 생성·GPU 설정·장애 주입·Job 조작은 수행하지 않는다.
 
 라이브 검증은 `GPU_TEST_METRICS_URL`(Mimir base), 선택 사항 `GPU_TEST_CLUSTER`, `GPU_TEST_OUTPUT`(로컬 JSON 출력)로 `go test ./internal/repository -run TestGPUInventoryWithLiveEKSMonitoring -v`를 실행한다. 읽기 전용이며 별도 클러스터를 만들지 않는다.
+
+## Admin HOLD 요청
+
+`GET /api/admin/holds/{eventId}`는 복구 inbox의 현재 상태, HOLD 진단과 허용 조치를 읽습니다.
+`POST /api/admin/holds/{eventId}/requests`는 원본 사건 ID, 현재 세대·사유 코드·`holdRecordedAt`을 대조합니다.
+Admin 사건 목록의 `recoveryId`로 원본을 찾습니다. Kafka 결과 알림의 ID는 사용하지 않습니다.
+운영자는 새 요청에 UUID를 생성하고 HTTP 재시도 시 같은 UUID를 사용합니다.
+
+- `recheck_after_repair`는 수정·검증 메모를 받아 복구 컨트롤러의 15분 유효 1회 요청을 기록합니다.
+- 배치·분류기·init 재확인은 전용 토픽에 `recovery.evidence_recheck_requested`를 기존 Kafka 봉투 형식으로 발행합니다. payload에는 `request_id`, `action`, `source_event_id`, `recovery_id`, `hold_recorded_at`, `expires_at` 및 있는 경우 노드·Pod·JobSet 식별자가 들어갑니다. 수신 측은 만료와 현재 신원을 확인하고 동일한 원본 ID와 요청 ID를 중복 처리하지 않아야 합니다.
+- `published`는 브로커 수신 확인입니다. 발행 실패 시 같은 UUID로 재요청합니다. 수신 측의 증거 발행과 복구 판정은 별도 경로입니다.
+
+기본값에서는 제어 API가 비활성화됩니다. 운영 인가 계층에서 TLS를 통해 전달하는 서버 전용 `HOLD_OPERATOR_TOKEN`과 그 신원 `HOLD_OPERATOR_ACTOR`를 설정합니다. 토큰은 브라우저 번들에 넣지 않습니다. `HOLD_RECOVERY_TABLE`은 펜싱 표와 다른 복구 inbox이며, 제한된 GetItem·UpdateItem 권한이 필요합니다. 잡 감시기·분류기·init 수신기가 준비된 뒤 `HOLD_EVIDENCE_REQUEST_TOPIC`에 전용 토픽을 설정합니다.

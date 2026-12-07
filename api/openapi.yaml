@@ -535,7 +535,69 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "502": { $ref: "#/components/responses/BadGateway" }
 
+  /api/admin/holds/{eventId}:
+    get:
+      tags: [admin]
+      operationId: getAdminHold
+      summary: 복구 사건의 현재 상태와 허용 조치 조회
+      security: [{ HoldOperatorBearer: [] }]
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          description: Kafka 결과 알림 ID 대신 recovery inbox 원본 사건 ID를 사용한다.
+          schema: { type: string }
+      responses:
+        "200":
+          description: 현재 복구 상태와 마지막 요청
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminHoldStatus" }
+        "401": { description: 운영자 인증 필요 }
+        "404": { description: 원본 사건 없음 }
+        "503": { description: HOLD 제어 미설정 }
+  /api/admin/holds/{eventId}/requests:
+    post:
+      tags: [admin]
+      operationId: requestAdminHoldRecheck
+      summary: 복구 재검토 또는 증거 재조회 요청
+      security: [{ HoldOperatorBearer: [] }]
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [requestId, action, generation, reasonCode, holdRecordedAt]
+              properties:
+                requestId: { type: string, format: uuid, description: 같은 요청의 HTTP 재시도 시 동일한 UUID 사용 }
+                action: { type: string, enum: [recheck_placement, recheck_fault, recheck_init, recheck_after_repair] }
+                generation: { type: integer, minimum: 1 }
+                reasonCode: { type: string }
+                holdRecordedAt: { type: integer, minimum: 1 }
+                note: { type: string, maxLength: 1000, description: 수정 후 재검토에는 검증 메모 필수 }
+      responses:
+        "202":
+          description: 요청 접수 또는 Kafka 발행 확인. 증거 확인이나 복구 재개는 후속 처리.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminHoldRequest" }
+        "400": { description: 잘못된 요청 }
+        "401": { description: 운영자 인증 필요 }
+        "404": { description: 원본 사건 없음 }
+        "409": { description: 상태 변경·허용되지 않은 조치·미완료 요청 }
+        "503": { description: HOLD 제어 미설정 }
+
 components:
+  securitySchemes:
+    HoldOperatorBearer:
+      type: http
+      scheme: bearer
   parameters:
     IncidentCursor:
       name: cursor
@@ -602,6 +664,31 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    AdminHoldStatus:
+      type: object
+      properties:
+        sourceEventId: { type: string }
+        jobId: { type: string }
+        generation: { type: integer }
+        cluster: { type: string }
+        state: { type: string }
+        stage: { type: string }
+        reasonCode: { type: string }
+        blockingEvidence: { type: string }
+        lastCheck: { type: string }
+        relocationRequest: { type: string }
+        holdRecordedAt: { type: integer }
+        availableActions:
+          type: array
+          items: { type: string }
+        latestRequest: { $ref: "#/components/schemas/AdminHoldRequest" }
+    AdminHoldRequest:
+      type: object
+      required: [requestId, action, state]
+      properties:
+        requestId: { type: string, format: uuid }
+        action: { type: string }
+        state: { type: string, enum: [accepted, published, consumed, expired] }
     GPUOverview:
       type: object
       required: [cluster, clusters, inventoryStatus, observedAt, metricsStatus, nodes, devices]

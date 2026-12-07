@@ -104,10 +104,18 @@ func run() error {
 	// Management-cluster steps (Kueue quota, MultiKueue dispatch, finish) for the job timeline.
 	go timeline.NewTracker(kube, timelineStore, model.ManagerCluster).Run(ctx, cfg.TimelinePoll)
 
+	var holds handler.HoldControl
+	if cfg.RecoveryTable != "" {
+		holds = handler.HoldControl{
+			Service: repository.NewHolds(db, cfg.RecoveryTable, lifecycle, cfg.HoldEvidenceTopic),
+			Token:   cfg.HoldOperatorToken,
+			Actor:   cfg.HoldOperatorActor,
+		}
+	}
 	gin.SetMode(gin.ReleaseMode)
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           handler.NewRouter(jobs, cfg.AllowedOrigin),
+		Handler:           handler.NewRouterWithHolds(jobs, cfg.AllowedOrigin, holds),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
