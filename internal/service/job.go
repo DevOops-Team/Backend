@@ -172,6 +172,7 @@ type JobService struct {
 	lifecycle Lifecycle
 	events    EventReader
 	record    EventWriter
+	loss      LossReader
 	subs      submissions // jobset.json of jobs whose JobSets are gone (stop.go)
 }
 
@@ -185,6 +186,7 @@ type Deps struct {
 	Lifecycle    Lifecycle
 	Events       EventReader
 	Record       EventWriter
+	Loss         LossReader // nil = no loss curve
 }
 
 func NewJobService(cfg Config, d Deps) *JobService {
@@ -192,7 +194,7 @@ func NewJobService(cfg Config, d Deps) *JobService {
 		cfg.Now = time.Now
 	}
 	return &JobService{gpu: d.GPUInventory, cfg: cfg, objects: d.Objects, sched: d.Scheduler, records: d.Records, fencing: d.Fencing,
-		lifecycle: d.Lifecycle, events: d.Events, record: d.Record}
+		lifecycle: d.Lifecycle, events: d.Events, record: d.Record, loss: d.Loss}
 }
 
 // Options returns what the submit screen may choose.

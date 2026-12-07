@@ -323,3 +323,26 @@ type ErrorResponse struct {
 	Code   string       `json:"code,omitempty"`
 	Fields []FieldError `json:"fields,omitempty"`
 }
+
+// LossHistory is a job's loss curve for the job screen (GPU-367): a moving average, not single steps,
+// because one step's loss jumps with every small batch. Points are sorted by step; a resumed
+// generation's value replaces the earlier generation's at the same step.
+type LossHistory struct {
+	Source string      `json:"source"` // step_average · time_average · none
+	Points []LossPoint `json:"points"`
+}
+
+type LossPoint struct {
+	Step int64   `json:"step"`
+	Loss float64 `json:"loss"`
+}
+
+const (
+	// LossSourceStepAverage: train_loss_avg, the trainer's mean of the last 100 steps (Data trainer, GPU-367).
+	LossSourceStepAverage = "step_average"
+	// LossSourceTimeAverage: older trainer images without train_loss_avg; mean of the train_loss samples
+	// scraped over the last 5 minutes (one every 15s).
+	LossSourceTimeAverage = "time_average"
+	// LossSourceNone: no metrics endpoint or no samples yet.
+	LossSourceNone = "none"
+)
