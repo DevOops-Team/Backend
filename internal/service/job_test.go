@@ -37,6 +37,10 @@ type fakeRecords struct {
 
 func (f fakeRecords) Gone(context.Context, []string) ([]model.StatusRow, error) { return f.gone, f.err }
 
+func (f fakeRecords) Timeline(context.Context, string) ([]model.TimelineEntry, error) {
+	return nil, f.err
+}
+
 func (f fakeRecords) Statuses(context.Context, []string) ([]model.StatusRow, error) {
 	return f.rows, f.err
 }

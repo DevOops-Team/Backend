@@ -309,6 +309,29 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "502": { $ref: "#/components/responses/BadGateway" }
 
+  /api/jobs/{id}/timeline:
+    get:
+      tags: [jobs]
+      summary: 학습 화면 타임라인 (오래된 것부터)
+      operationId: getJobTimeline
+      description: |
+        사용자에게 보여 줄 작업 사건만 준다 (GPU-368): 학습 시작 · 사용자 중단 · 다시 시작 요청 · 재개 · 완료 · 학습 실패.
+        수집기가 job.lifecycle에서 골라 저장한 `data.v_job_timeline`(Data db/017)을 읽는다.
+        배치 단계 · 체크포인트 저장 · 자동 복구 단계는 없다. 재개(`resumed`)는 사용자 다시 시작과 자동 복구 모두이며,
+        `fromStep`은 이어받은 승인 체크포인트 step이다. 기록이 없거나 DB 설정이 없으면 빈 배열.
+      parameters:
+        - $ref: "#/components/parameters/JobID"
+      responses:
+        "200":
+          description: 타임라인
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/TimelineEntry" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+
   /api/jobs/{id}/files:
     get:
       tags: [files]
@@ -1010,6 +1033,19 @@ components:
         nodeName: { type: string }
         updatedAt: { type: string, format: date-time }
 
+    TimelineEntry:
+      type: object
+      required: [time, generation, kind]
+      properties:
+        time: { type: string, format: date-time }
+        generation: { type: integer }
+        kind:
+          type: string
+          enum: [started, user_stopped, restart_requested, resumed, completed, failed]
+          description: "started 학습 시작 · user_stopped 사용자 중단 · restart_requested 다시 시작 요청 · resumed 재개 · completed 완료 · failed 학습 실패 (사용자 코드 오류로 자동 복구 거절)"
+        cluster: { type: string, description: "학습이 돈 클러스터 (started · resumed)" }
+        fromStep: { type: integer, format: int64, description: "resumed: 이어받은 승인 체크포인트 step" }
+        message: { type: string, description: "failed: 거절 사유" }
     LossHistory:
       type: object
       required: [source, points]

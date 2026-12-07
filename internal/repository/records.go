@@ -226,3 +226,29 @@ func (r *JobRecords) Checkpoints(ctx context.Context, jobID string) ([]model.App
 	}
 	return out, rows.Err()
 }
+
+// Timeline reads the job screen's timeline from data.v_job_timeline (Data db/017, GPU-368), oldest first.
+func (r *JobRecords) Timeline(ctx context.Context, jobID string) ([]model.TimelineEntry, error) {
+	if r.pool == nil {
+		return nil, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
+	rows, err := r.pool.Query(ctx, `
+		SELECT occurred_at, generation, kind, COALESCE(cluster, ''), from_step, message
+		FROM data.v_job_timeline WHERE job_id = $1 ORDER BY occurred_at, event_id`, jobID)
+	if err != nil {
+		return nil, fmt.Errorf("query v_job_timeline: %w", err)
+	}
+	defer rows.Close()
+	var out []model.TimelineEntry
+	for rows.Next() {
+		var e model.TimelineEntry
+		if err := rows.Scan(&e.Time, &e.Generation, &e.Kind, &e.Cluster, &e.FromStep, &e.Message); err != nil {
+			return nil, fmt.Errorf("scan v_job_timeline: %w", err)
+		}
+		e.Time = e.Time.UTC()
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}

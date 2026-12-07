@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"slices"
 	"testing"
@@ -38,6 +39,9 @@ func TestJobRecordsWithoutADatabaseReportNothing(t *testing.T) {
 	}
 	if one, err := r.Checkpoint(t.Context(), "x", 1, 1); err != nil || one != nil {
 		t.Errorf("Checkpoint = %v, %v; want nothing without PGHOST", one, err)
+	}
+	if tl, err := r.Timeline(t.Context(), "x"); err != nil || tl != nil {
+		t.Errorf("Timeline = %v, %v; want nothing without PGHOST", tl, err)
 	}
 }
 
@@ -148,5 +152,65 @@ func TestJobRecordsReadTheDataSchema(t *testing.T) {
 	}
 	if none, err := r.Checkpoint(ctx, "rt000001", 2, 300); err != nil || none != nil {
 		t.Errorf("Checkpoint(2, 300) = %+v, %v; want nil", none, err)
+	}
+}
+
+// TestJobRecordsReadTheTimeline needs the Data repo db/ schema up to 017 (GPU-368). BACKEND_TEST_PG=1 as above.
+func TestJobRecordsReadTheTimeline(t *testing.T) {
+	if os.Getenv("BACKEND_TEST_PG") == "" {
+		t.Skip("BACKEND_TEST_PG not set")
+	}
+	ctx := t.Context()
+	conn, err := pgx.Connect(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(context.Background())
+	t0 := time.Date(2026, 12, 4, 5, 42, 0, 0, time.UTC)
+	if _, err := conn.Exec(ctx, `DELETE FROM data.events WHERE job_id = 'rt000002'`); err != nil {
+		t.Fatal(err)
+	}
+	for i, e := range []struct {
+		typ, topic string
+		gen        int
+		at         time.Time
+		payload    string
+	}{
+		{"job.started", "job.lifecycle", 1, t0, `{"cluster":"eks-a"}`},
+		{"fault.detected", "gpu.fault", 1, t0.Add(time.Hour), `{"category":"app","suggested_action":"refuse","raw":{"log_line":"CUDA out of memory"}}`},
+		{"job.cancelled", "job.lifecycle", 1, t0.Add(2 * time.Hour), `{"reason":"user"}`},
+		{"job.placed", "job.lifecycle", 1, t0.Add(30 * time.Second), `{}`},
+	} {
+		id := fmt.Sprintf("rt000002-%d", i)
+		if _, err := conn.Exec(ctx, `INSERT INTO data.events (event_id, schema_version, type, topic, occurred_at, job_id,
+			generation, payload, kafka_partition, kafka_offset) VALUES ($1, 1, $2, $3, $4, 'rt000002', $5, $6, 0, $7)`,
+			id, e.typ, e.topic, e.at, e.gen, e.payload, i); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conn.Exec(ctx, `SELECT data.job_timeline_add($1)`, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := conn.Exec(ctx, `INSERT INTO data.training_refusals (event_id, job_id, generation, occurred_at, message)
+		VALUES ('rt000002-1', 'rt000002', 1, $1, 'CUDA out of memory')`, t0.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	r, err := NewJobRecords(ctx, os.Getenv("PGHOST"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	got, err := r.Timeline(ctx, "rt000002")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kinds []string
+	for _, e := range got {
+		kinds = append(kinds, e.Kind)
+	}
+	if fmt.Sprint(kinds) != "[started failed user_stopped]" || got[0].Cluster != "eks-a" || !got[0].Time.Equal(t0) ||
+		got[1].Message != "CUDA out of memory" || got[0].FromStep != nil {
+		t.Errorf("timeline = %+v", got)
 	}
 }
