@@ -163,6 +163,16 @@ func (h *jobHandler) loss(c *gin.Context) {
 	c.JSON(http.StatusOK, loss)
 }
 
+// timeline returns the job screen's timeline: start, stop, restart, resume, completion, failure (GPU-368).
+func (h *jobHandler) timeline(c *gin.Context) {
+	entries, err := h.jobs.Timeline(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, entries)
+}
+
 func (h *jobHandler) files(c *gin.Context) {
 	files, err := h.jobs.Files(c.Request.Context(), c.Param("id"))
 	if err != nil {

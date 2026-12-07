@@ -24,10 +24,14 @@ type JobService interface {
 	Get(ctx context.Context, id string) (model.Job, error)
 	Events(ctx context.Context, id string) ([]model.JobEvent, error)
 	Loss(ctx context.Context, id string) (model.LossHistory, error)
+	Timeline(ctx context.Context, id string) ([]model.TimelineEntry, error)
 	Files(ctx context.Context, id string) ([]model.File, error)
 	File(ctx context.Context, id, kind, name string) (model.FileContent, error)
 	Model(ctx context.Context, id string) (model.TrainedModel, error)
 	ModelFileURL(ctx context.Context, id, name string) (string, error)
+	Checkpoints(ctx context.Context, id string) (model.CheckpointList, error)
+	Checkpoint(ctx context.Context, id string, generation int, step int64) (model.TrainedModel, error)
+	CheckpointFileURL(ctx context.Context, id string, generation int, step int64, name string) (string, error)
 	Delete(ctx context.Context, id string) error
 	Stop(ctx context.Context, id string) error
 	Restart(ctx context.Context, id string) error
@@ -54,6 +58,7 @@ func NewRouter(jobs JobService, allowedOrigin string) *gin.Engine {
 	r.POST("/api/jobs/:id/restart", h.restart)
 	r.GET("/api/jobs/:id/events", h.events)
 	r.GET("/api/jobs/:id/loss", h.loss)
+	r.GET("/api/jobs/:id/timeline", h.timeline)
 	r.GET("/api/jobs/:id/incidents", h.trainingIncidents)
 	r.GET("/api/admin/incidents", h.adminIncidents)
 	r.GET("/api/admin/gpus", h.adminGPU)
@@ -61,6 +66,9 @@ func NewRouter(jobs JobService, allowedOrigin string) *gin.Engine {
 	r.GET("/api/jobs/:id/files/:kind/:name", h.file)
 	r.GET("/api/jobs/:id/model", h.model)
 	r.GET("/api/jobs/:id/model/files/:name", h.modelFile)
+	r.GET("/api/jobs/:id/checkpoints", h.checkpoints)
+	r.GET("/api/jobs/:id/checkpoints/:generation/:step", h.checkpoint)
+	r.GET("/api/jobs/:id/checkpoints/:generation/:step/files/:name", h.checkpointFile)
 
 	r.GET("/openapi.yaml", openAPISpec)
 	r.GET("/swagger/", swaggerUI)
