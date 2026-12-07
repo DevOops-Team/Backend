@@ -573,11 +573,12 @@ paths:
           application/json:
             schema:
               type: object
-              required: [requestId, action, generation, holdRecordedAt]
+              required: [requestId, action, generation, reasonCode, holdRecordedAt]
               properties:
                 requestId: { type: string, format: uuid, description: 같은 요청의 HTTP 재시도 시 동일한 UUID 사용 }
                 action: { type: string, enum: [recheck_placement, recheck_fault, recheck_init, recheck_after_repair] }
                 generation: { type: integer, minimum: 1 }
+                reasonCode: { type: string }
                 holdRecordedAt: { type: integer, minimum: 1 }
                 note: { type: string, maxLength: 1000, description: 수정 후 재검토에는 검증 메모 필수 }
       responses:

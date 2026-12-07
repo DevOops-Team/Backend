@@ -30,7 +30,7 @@ func (s *holdTestService) Request(_ context.Context, _ string, actor string, in 
 
 func TestHoldRoutesRequireOperatorAndUseServerIdentity(t *testing.T) {
 	const token = "test-operator-key-with-enough-bytes"
-	const body = `{"requestId":"0132e2d2-bb81-4222-8f8a-9a4060904c5d","action":"recheck_placement","generation":2,"holdRecordedAt":100,"actor":"spoofed"}`
+	const body = `{"requestId":"0132e2d2-bb81-4222-8f8a-9a4060904c5d","action":"recheck_placement","generation":2,"reasonCode":"old_placement_pending","holdRecordedAt":100,"actor":"spoofed"}`
 	s := &holdTestService{}
 	r := NewRouterWithHolds(nil, "", HoldControl{Service: s, Actor: "operator", Token: token})
 	for _, tc := range []struct {

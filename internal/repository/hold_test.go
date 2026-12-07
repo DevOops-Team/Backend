@@ -42,7 +42,7 @@ func TestRequestHoldAfterRepair(t *testing.T) {
 		}},
 	}}
 	h := &Holds{db: db, table: "recovery"}
-	in := model.HoldRequest{ID: "request-1", Action: model.HoldAfterRepair, Generation: 2, RecordedAt: 100, Note: "verified read"}
+	in := model.HoldRequest{ID: "request-1", Action: model.HoldAfterRepair, Generation: 2, RecordedAt: 100, ReasonCode: "init_non_transient_failure", Note: "verified read"}
 	result, err := h.Request(context.Background(), "original", "operator", in)
 	if err != nil || result.State != "accepted" {
 		t.Fatalf("Request = %+v, %v", result, err)
@@ -120,5 +120,20 @@ func TestEvidenceRequestReusesLifecycleEnvelope(t *testing.T) {
 	second, err := evidenceRequestBody(s, req)
 	if err != nil || string(second) != string(first) {
 		t.Fatal("HTTP retries must reuse the same Kafka envelope")
+	}
+}
+
+func TestHoldStatusDoesNotOfferActionFromOldDiagnostic(t *testing.T) {
+	ss := func(s string) types.AttributeValue { return &types.AttributeValueMemberS{Value: s} }
+	h := &Holds{}
+	s := h.status(map[string]types.AttributeValue{
+		"state": ss("HOLD"), "reason": ss("automatic recovery limit reached (3)"), "hold_reason_code": ss("retry_limit_reached"),
+		"event": &types.AttributeValueMemberM{Value: map[string]types.AttributeValue{"job_id": ss("abc"), "cluster": ss("eks-a"), "generation": holdNumber(2)}},
+		"hold_diagnostic": &types.AttributeValueMemberM{Value: map[string]types.AttributeValue{
+			"recorded_at": holdNumber(100), "reason_code": ss("config_mismatch"), "blocking_evidence": ss("old"),
+		}},
+	}, time.Unix(110, 0))
+	if s.ReasonCode != "retry_limit_reached" || len(s.AvailableActions) != 0 || s.BlockingEvidence != "" {
+		t.Fatalf("stale diagnostic used as current state: %+v", s)
 	}
 }

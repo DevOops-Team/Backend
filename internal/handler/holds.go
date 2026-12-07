@@ -69,9 +69,9 @@ func (h HoldControl) request(c *gin.Context) {
 		return
 	}
 	in.Note = strings.TrimSpace(in.Note)
-	if !holdRequestID.MatchString(in.ID) || in.Generation < 1 || in.RecordedAt < 1 ||
+	if !holdRequestID.MatchString(in.ID) || in.Generation < 1 || in.RecordedAt < 1 || in.ReasonCode == "" ||
 		len(in.Note) > 1000 || (in.Action == model.HoldAfterRepair && in.Note == "") {
-		bad(c, "request UUID, source generation and HOLD timestamp are required; after-repair requests also require a note")
+		bad(c, "request UUID, source generation, reason code and HOLD timestamp are required; after-repair requests also require a note")
 		return
 	}
 	s, err := h.Service.Request(c.Request.Context(), c.Param("eventId"), h.Actor, in)

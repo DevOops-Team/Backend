@@ -123,7 +123,7 @@ Gitops는 이전 GPU 현황 전용 관리 클러스터 nodes/pods ClusterRole/Bi
 ## Admin HOLD 요청
 
 `GET /api/admin/holds/{eventId}`는 복구 inbox의 현재 상태, HOLD 진단과 허용 조치를 읽습니다.
-`POST /api/admin/holds/{eventId}/requests`는 원본 사건 ID, 현재 세대와 `holdRecordedAt`을 대조합니다.
+`POST /api/admin/holds/{eventId}/requests`는 원본 사건 ID, 현재 세대·사유 코드·`holdRecordedAt`을 대조합니다.
 Admin 사건 목록의 `recoveryId`로 원본을 찾습니다. Kafka 결과 알림의 ID는 사용하지 않습니다.
 운영자는 새 요청에 UUID를 생성하고 HTTP 재시도 시 같은 UUID를 사용합니다.
 

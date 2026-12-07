@@ -28,6 +28,7 @@ type HoldRequest struct {
 	Action     string `json:"action"`
 	Generation int    `json:"generation"`
 	RecordedAt int    `json:"holdRecordedAt"`
+	ReasonCode string `json:"reasonCode"`
 	Note       string `json:"note"`
 }
 

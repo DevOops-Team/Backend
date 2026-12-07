@@ -71,10 +71,20 @@ func (h *Holds) status(item map[string]types.AttributeValue, now time.Time) mode
 	d := holdMap(item["hold_diagnostic"])
 	s := model.HoldStatus{
 		EventID: stringOf(ev["event_id"]), JobID: stringOf(ev["job_id"]), Generation: numberOf(ev["generation"]),
-		Cluster: stringOf(ev["cluster"]), State: stringOf(item["state"]), Stage: stringOf(d["stage"]),
-		ReasonCode: stringOf(d["reason_code"]), BlockingEvidence: stringOf(d["blocking_evidence"]),
-		LastCheck: stringOf(d["last_check"]), RelocationRequest: stringOf(item["relocation_request"]),
+		Cluster: stringOf(ev["cluster"]), State: stringOf(item["state"]), Stage: stringOf(item["stopped_stage"]),
+		ReasonCode: stringOf(item["hold_reason_code"]), RelocationRequest: stringOf(item["relocation_request"]),
 		RecordedAt: numberOf(d["recorded_at"]), AvailableActions: []string{},
+	}
+	if s.Stage == "" {
+		s.Stage = stringOf(d["stage"])
+	}
+	if s.ReasonCode == "" {
+		s.ReasonCode = stringOf(d["reason_code"])
+	}
+	// The diagnostic is captured on entry to HOLD; the current reason can change within it.
+	if s.ReasonCode == stringOf(d["reason_code"]) && s.Stage == stringOf(d["stage"]) {
+		s.BlockingEvidence = stringOf(d["blocking_evidence"])
+		s.LastCheck = stringOf(d["last_check"])
 	}
 	if holdNotCancelled(item["relocation_cancelled"]) && s.State == "HOLD" && stringOf(item["reason"]) != "" &&
 		s.Generation > 0 && s.RecordedAt > 0 && s.JobID != "" && s.Cluster != "" {
@@ -151,7 +161,8 @@ func (h *Holds) Request(ctx context.Context, id, actor string, in model.HoldRequ
 			return status, nil
 		}
 		// Retry an unacknowledged publish only while it still targets the same HOLD.
-		if !validHoldRequest(s, in) || numberOf(old["hold_recorded_at"]) != s.RecordedAt {
+		if !validHoldRequest(s, in) || numberOf(old["hold_recorded_at"]) != s.RecordedAt ||
+			stringOf(old["reason"]) != stringOf(item["reason"]) {
 			return nil, ErrHoldChanged
 		}
 		return h.publish(ctx, s, old, now)
@@ -188,7 +199,7 @@ func (h *Holds) Request(ctx context.Context, id, actor string, in model.HoldRequ
 }
 
 func validHoldRequest(s model.HoldStatus, in model.HoldRequest) bool {
-	return s.Generation == in.Generation && s.RecordedAt == in.RecordedAt &&
+	return s.Generation == in.Generation && s.RecordedAt == in.RecordedAt && s.ReasonCode == in.ReasonCode &&
 		len(s.AvailableActions) == 1 && s.AvailableActions[0] == in.Action
 }
 
@@ -259,7 +270,7 @@ func evidenceRequestBody(s model.HoldStatus, req map[string]types.AttributeValue
 	id := stringOf(req["id"])
 	action := stringOf(req["action"])
 	payload := map[string]any{"request_id": id, "action": action, "source_event_id": s.EventID,
-		"recovery_id": s.EventID, "hold_recorded_at": s.RecordedAt, "expires_at": numberOf(req["expires_at"])}
+		"recovery_id": s.EventID, "hold_recorded_at": s.RecordedAt, "reason_code": s.ReasonCode, "expires_at": numberOf(req["expires_at"])}
 	for _, field := range []string{"node", "pod_uid", "pod_name", "jobset_uid"} {
 		if value := stringOf(req[field]); value != "" {
 			payload[field] = value
