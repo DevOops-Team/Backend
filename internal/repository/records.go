@@ -161,26 +161,68 @@ func (r *JobRecords) History(ctx context.Context, jobID string) ([]model.RunReco
 	return runs, ckpts, rows.Err()
 }
 
-// FinalCheckpoint returns the job's newest approved checkpoint (highest generation, then step), or nil when
-// it has none. Only approved checkpoints reach data.checkpoints (checkpoint.approved).
-func (r *JobRecords) FinalCheckpoint(ctx context.Context, jobID string) (*model.FinalCheckpoint, error) {
+// approvedColumns are the data.checkpoints columns scanned by scanApproved.
+const approvedColumns = `generation, step, format, world_size, manifest_key, size_bytes, approved_at`
+
+func scanApproved(row pgx.Row) (model.ApprovedCheckpoint, error) {
+	var c model.ApprovedCheckpoint
+	var worldSize int16
+	err := row.Scan(&c.Generation, &c.Step, &c.Format, &worldSize, &c.ManifestKey, &c.SizeBytes, &c.ApprovedAt)
+	c.WorldSize = int(worldSize)
+	return c, err
+}
+
+// oneApproved runs a query for at most one data.checkpoints row; nil when there is none.
+func (r *JobRecords) oneApproved(ctx context.Context, query string, args ...any) (*model.ApprovedCheckpoint, error) {
 	if r.pool == nil {
 		return nil, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
-	var c model.FinalCheckpoint
-	var worldSize int16
-	err := r.pool.QueryRow(ctx, `
-		SELECT generation, step, format, world_size, manifest_key, size_bytes, approved_at
-		FROM data.checkpoints WHERE job_id = $1 ORDER BY generation DESC, step DESC LIMIT 1`, jobID).
-		Scan(&c.Generation, &c.Step, &c.Format, &worldSize, &c.ManifestKey, &c.SizeBytes, &c.ApprovedAt)
+	c, err := scanApproved(r.pool.QueryRow(ctx, query, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("query checkpoints: %w", err)
 	}
-	c.WorldSize = int(worldSize)
 	return &c, nil
+}
+
+// FinalCheckpoint returns the job's newest approved checkpoint (highest generation, then step), or nil when
+// it has none. Only approved checkpoints reach data.checkpoints (checkpoint.approved).
+func (r *JobRecords) FinalCheckpoint(ctx context.Context, jobID string) (*model.ApprovedCheckpoint, error) {
+	return r.oneApproved(ctx, `SELECT `+approvedColumns+`
+		FROM data.checkpoints WHERE job_id = $1 ORDER BY generation DESC, step DESC LIMIT 1`, jobID)
+}
+
+// Checkpoint returns one approved checkpoint of the job, or nil when there is no such row (GPU-369).
+func (r *JobRecords) Checkpoint(ctx context.Context, jobID string, generation int, step int64) (*model.ApprovedCheckpoint, error) {
+	return r.oneApproved(ctx, `SELECT `+approvedColumns+`
+		FROM data.checkpoints WHERE job_id = $1 AND generation = $2 AND step = $3`, jobID, generation, step)
+}
+
+// Checkpoints returns every approved checkpoint of the job in step order (then generation), for picking one
+// to download while it trains (GPU-369). Nothing when the database is not configured.
+func (r *JobRecords) Checkpoints(ctx context.Context, jobID string) ([]model.ApprovedCheckpoint, error) {
+	if r.pool == nil {
+		return nil, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
+	rows, err := r.pool.Query(ctx, `SELECT `+approvedColumns+`
+		FROM data.checkpoints WHERE job_id = $1 ORDER BY step, generation`, jobID)
+	if err != nil {
+		return nil, fmt.Errorf("query checkpoints: %w", err)
+	}
+	defer rows.Close()
+	var out []model.ApprovedCheckpoint
+	for rows.Next() {
+		c, err := scanApproved(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan checkpoints: %w", err)
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
 }

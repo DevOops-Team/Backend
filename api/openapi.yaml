@@ -397,6 +397,74 @@ paths:
         "409": { $ref: "#/components/responses/NotFinished" }
         "502": { $ref: "#/components/responses/BadGateway" }
 
+  /api/jobs/{id}/checkpoints:
+    get:
+      tags: [model]
+      summary: 승인된 체크포인트 목록 (학습 중에도)
+      operationId: listCheckpoints
+      description: |
+        data.checkpoints의 승인된 체크포인트 전부, step 순 (GPU-369). 학습 상태와 관계없이 조회한다.
+        학습 화면은 loss 그래프에 이 위치를 표시하고, 고른 체크포인트의 파일을 내려받게 한다.
+        버킷 jobs/ 아래에는 만료 규칙이 없어 중간 체크포인트도 S3에 남아 있다. 아직 승인된 것이 없으면 빈 목록.
+      parameters:
+        - $ref: "#/components/parameters/JobID"
+      responses:
+        "200":
+          description: 체크포인트 목록
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CheckpointList" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+
+  /api/jobs/{id}/checkpoints/{generation}/{step}:
+    get:
+      tags: [model]
+      summary: 체크포인트 하나와 파일 목록
+      operationId: getCheckpoint
+      description: |
+        승인된 체크포인트 하나와 그 manifest.json의 파일 목록. 응답 형식은 학습 완료 모델(/model)과 같다.
+      parameters:
+        - $ref: "#/components/parameters/JobID"
+        - $ref: "#/components/parameters/Generation"
+        - $ref: "#/components/parameters/Step"
+      responses:
+        "200":
+          description: 체크포인트
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TrainedModel" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+
+  /api/jobs/{id}/checkpoints/{generation}/{step}/files/{name}:
+    get:
+      tags: [model]
+      summary: 체크포인트 파일 하나 (S3 presigned URL로 이동)
+      operationId: downloadCheckpointFile
+      description: |
+        /model/files/{name}과 같이 누를 때마다 15분짜리 presigned GET URL을 만들어 302로 보낸다.
+      parameters:
+        - $ref: "#/components/parameters/JobID"
+        - $ref: "#/components/parameters/Generation"
+        - $ref: "#/components/parameters/Step"
+        - name: name
+          in: path
+          required: true
+          description: 그 체크포인트의 manifest.json에 있는 파일명만 된다
+          schema: { type: string, example: __0_0.distcp }
+      responses:
+        "302":
+          description: S3 presigned URL로 이동
+          headers:
+            Location:
+              schema: { type: string, format: uri }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+
   /api/jobs/{id}/incidents:
     get:
       tags: [jobs]
@@ -457,6 +525,18 @@ components:
       required: true
       description: 작업 ID (백엔드가 만든 8자리 hex)
       schema: { type: string, pattern: "^[0-9a-z]+$", example: 3f9a1c2e }
+    Generation:
+      name: generation
+      in: path
+      required: true
+      description: 체크포인트를 저장한 세대 (1부터)
+      schema: { type: integer, minimum: 1, example: 2 }
+    Step:
+      name: step
+      in: path
+      required: true
+      description: 체크포인트 step
+      schema: { type: integer, format: int64, minimum: 0, example: 694 }
 
   responses:
     FileText:
@@ -971,6 +1051,25 @@ components:
         name: { type: string }
         size: { type: integer, format: int64 }
 
+    Checkpoint:
+      type: object
+      required: [generation, step, format, worldSize, sizeBytes, approvedAt]
+      properties:
+        generation: { type: integer, description: 저장한 세대 }
+        step: { type: integer, format: int64 }
+        format: { type: string, example: fsdp-dcp }
+        worldSize: { type: integer, description: 저장한 GPU 수 }
+        sizeBytes: { type: integer, format: int64 }
+        approvedAt: { type: string, format: date-time }
+    CheckpointList:
+      type: object
+      required: [jobId, checkpoints]
+      properties:
+        jobId: { type: string }
+        checkpoints:
+          type: array
+          description: step 순 (같은 step이면 세대 순)
+          items: { $ref: "#/components/schemas/Checkpoint" }
     TrainedModel:
       type: object
       required: [jobId, generation, step, format, worldSize, sizeBytes, approvedAt, files]

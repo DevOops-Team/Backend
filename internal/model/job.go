@@ -149,9 +149,9 @@ type CheckpointRecord struct {
 	ApprovedAt time.Time
 }
 
-// FinalCheckpoint is the job's latest approved checkpoint (data.checkpoints, newest generation and step).
-// When the job has finished it is the trained model: only the final checkpoint is kept (ADR-30).
-type FinalCheckpoint struct {
+// ApprovedCheckpoint is one row of data.checkpoints: a checkpoint the sidecar approved. The newest one of a
+// finished job is the trained model (GPU-190); earlier ones stay in S3 too and can be downloaded (GPU-369).
+type ApprovedCheckpoint struct {
 	Generation  int
 	Step        int64
 	Format      string
@@ -168,7 +168,24 @@ type ModelFile struct {
 	SHA256 string `json:"sha256"`
 }
 
-// TrainedModel is what GET /api/jobs/{id}/model returns: the final checkpoint of a finished job.
+// Checkpoint is one approved checkpoint in GET /api/jobs/{id}/checkpoints (GPU-369).
+type Checkpoint struct {
+	Generation int       `json:"generation"`
+	Step       int64     `json:"step"`
+	Format     string    `json:"format"`
+	WorldSize  int       `json:"worldSize"`
+	SizeBytes  int64     `json:"sizeBytes"`
+	ApprovedAt time.Time `json:"approvedAt"`
+}
+
+// CheckpointList is what GET /api/jobs/{id}/checkpoints returns: every approved checkpoint, in step order.
+type CheckpointList struct {
+	JobID       string       `json:"jobId"`
+	Checkpoints []Checkpoint `json:"checkpoints"`
+}
+
+// TrainedModel is one checkpoint with its files: GET /api/jobs/{id}/model (the final checkpoint of a finished
+// job) and GET /api/jobs/{id}/checkpoints/{generation}/{step} (any approved checkpoint, GPU-369).
 type TrainedModel struct {
 	JobID      string      `json:"jobId"`
 	Generation int         `json:"generation"`

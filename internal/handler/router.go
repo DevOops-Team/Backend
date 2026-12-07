@@ -28,6 +28,9 @@ type JobService interface {
 	File(ctx context.Context, id, kind, name string) (model.FileContent, error)
 	Model(ctx context.Context, id string) (model.TrainedModel, error)
 	ModelFileURL(ctx context.Context, id, name string) (string, error)
+	Checkpoints(ctx context.Context, id string) (model.CheckpointList, error)
+	Checkpoint(ctx context.Context, id string, generation int, step int64) (model.TrainedModel, error)
+	CheckpointFileURL(ctx context.Context, id string, generation int, step int64, name string) (string, error)
 	Delete(ctx context.Context, id string) error
 	Stop(ctx context.Context, id string) error
 	Restart(ctx context.Context, id string) error
@@ -61,6 +64,9 @@ func NewRouter(jobs JobService, allowedOrigin string) *gin.Engine {
 	r.GET("/api/jobs/:id/files/:kind/:name", h.file)
 	r.GET("/api/jobs/:id/model", h.model)
 	r.GET("/api/jobs/:id/model/files/:name", h.modelFile)
+	r.GET("/api/jobs/:id/checkpoints", h.checkpoints)
+	r.GET("/api/jobs/:id/checkpoints/:generation/:step", h.checkpoint)
+	r.GET("/api/jobs/:id/checkpoints/:generation/:step/files/:name", h.checkpointFile)
 
 	r.GET("/openapi.yaml", openAPISpec)
 	r.GET("/swagger/", swaggerUI)
