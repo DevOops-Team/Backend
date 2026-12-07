@@ -79,6 +79,8 @@ type JobRecords interface {
 	// Gone returns the rows of jobs that are not among ids (no JobSet) and have not completed: stopped,
 	// being stopped or being relocated after a fence or a failure (GPU-204, GPU-332). FirstSubmittedAt is set.
 	Gone(ctx context.Context, ids []string) ([]model.StatusRow, error)
+	// Timeline returns the job screen's timeline, oldest first (GPU-368).
+	Timeline(ctx context.Context, jobID string) ([]model.TimelineEntry, error)
 }
 
 // Fencing writes the backend's part of the fencing table (DynamoDB).
