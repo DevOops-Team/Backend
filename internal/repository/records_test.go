@@ -33,6 +33,12 @@ func TestJobRecordsWithoutADatabaseReportNothing(t *testing.T) {
 	if err != nil || final != nil {
 		t.Errorf("FinalCheckpoint = %v, %v; want nothing without PGHOST", final, err)
 	}
+	if all, err := r.Checkpoints(t.Context(), "x"); err != nil || all != nil {
+		t.Errorf("Checkpoints = %v, %v; want nothing without PGHOST", all, err)
+	}
+	if one, err := r.Checkpoint(t.Context(), "x", 1, 1); err != nil || one != nil {
+		t.Errorf("Checkpoint = %v, %v; want nothing without PGHOST", one, err)
+	}
 }
 
 // TestJobRecordsReadTheDataSchema runs against a PostgreSQL that has the Data repo db/ schema applied
@@ -127,5 +133,20 @@ func TestJobRecordsReadTheDataSchema(t *testing.T) {
 	}
 	if none, err := r.FinalCheckpoint(ctx, "nope"); err != nil || none != nil {
 		t.Errorf("FinalCheckpoint(nope) = %+v, %v; want nil", none, err)
+	}
+
+	all, err := r.Checkpoints(ctx, "rt000001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 2 || all[0].Step != 300 || all[0].ManifestKey != "k300" || all[0].SizeBytes != 9 || all[1].Step != 694 {
+		t.Errorf("checkpoints = %+v, want steps 300 and 694", all)
+	}
+	one, err := r.Checkpoint(ctx, "rt000001", 1, 300)
+	if err != nil || one == nil || one.ManifestKey != "k300" || one.WorldSize != 2 {
+		t.Errorf("Checkpoint(1, 300) = %+v, %v", one, err)
+	}
+	if none, err := r.Checkpoint(ctx, "rt000001", 2, 300); err != nil || none != nil {
+		t.Errorf("Checkpoint(2, 300) = %+v, %v; want nil", none, err)
 	}
 }

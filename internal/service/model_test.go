@@ -102,7 +102,7 @@ func modelService(status model.Status, rec fakeRecords, objs fakeObjects) *JobSe
 }
 
 func finished() fakeRecords {
-	return fakeRecords{final: &model.FinalCheckpoint{Generation: 2, Step: 694, Format: "fsdp-dcp", WorldSize: 2,
+	return fakeRecords{final: &model.ApprovedCheckpoint{Generation: 2, Step: 694, Format: "fsdp-dcp", WorldSize: 2,
 		ManifestKey: modelPrefix + "manifest.json", SizeBytes: 10, ApprovedAt: t0}}
 }
 

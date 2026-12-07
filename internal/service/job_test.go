@@ -29,7 +29,8 @@ type fakeRecords struct {
 	rows  []model.StatusRow
 	runs  []model.RunRecord
 	ckpts []model.CheckpointRecord
-	final *model.FinalCheckpoint
+	final *model.ApprovedCheckpoint
+	all   []model.ApprovedCheckpoint // data.checkpoints rows for Checkpoints · Checkpoint (GPU-369)
 	gone  []model.StatusRow
 	err   error
 }
@@ -42,8 +43,19 @@ func (f fakeRecords) Statuses(context.Context, []string) ([]model.StatusRow, err
 func (f fakeRecords) History(context.Context, string) ([]model.RunRecord, []model.CheckpointRecord, error) {
 	return f.runs, f.ckpts, f.err
 }
-func (f fakeRecords) FinalCheckpoint(context.Context, string) (*model.FinalCheckpoint, error) {
+func (f fakeRecords) FinalCheckpoint(context.Context, string) (*model.ApprovedCheckpoint, error) {
 	return f.final, f.err
+}
+func (f fakeRecords) Checkpoints(context.Context, string) ([]model.ApprovedCheckpoint, error) {
+	return f.all, f.err
+}
+func (f fakeRecords) Checkpoint(_ context.Context, _ string, gen int, step int64) (*model.ApprovedCheckpoint, error) {
+	for _, c := range f.all {
+		if c.Generation == gen && c.Step == step {
+			return &c, f.err
+		}
+	}
+	return nil, f.err
 }
 
 type fakeEvents struct{ events []model.JobEvent }
