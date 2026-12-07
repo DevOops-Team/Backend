@@ -1,8 +1,13 @@
 # 협업 규칙 §7 CI 파이프라인.
 #   PR(→ develop, → main)              : 린트(Go · OpenAPI) · 테스트 · 빌드 + 이미지 빌드 (push 안 함). 검사와 이미지 빌드는 병렬 (GPU-282)
-#   main push(머지)             : 릴리스 버전 계산 → 이미지 push  ghcr.io/devoops-team/backend:{X.Y.Z, X.Y, main, sha-<7자리>}
+#   develop push(머지)          : 이미지 빌드 · push  ghcr.io/devoops-team/backend:sha-<7자리>
+#                                 → 배포 봇이 Gitops develop의 overlays/staging에 digest 반영 → 온프레 스테이징 (GPU-326)
+#   main push(머지)             : 릴리스 버전 계산 → 재빌드 없이 develop 이미지 승격 (GPU-326, build once · promote)
+#                                 머지된 develop → main PR의 head(develop) 커밋과 트리가 같을 때만, 그 커밋의 sha-<7자리> 이미지에
+#                                 태그 {X.Y.Z, X.Y, main, sha-<머지 커밋 7자리>}만 붙인다 → 스테이징과 같은 digest
 #                                 → 버전 봇이 태그 vX.Y.Z · Release 생성 → 배포 봇이 Gitops overlay에 X.Y.Z@digest 반영
 #                                 lint · test는 다시 돌리지 않는다: develop → main PR에서 같은 트리를 이미 검사했다 (GPU-282)
+#   이미지에 description 라벨은 넣지 않는다: 빌드(develop) 때는 릴리스 노트가 없고, 승격 때 붙이면 digest가 바뀐다. 설명은 GitHub Release에.
 #   버전 · description은 develop → main PR 본문의 '## 릴리스 노트'에서 나온다 (GPU-136, 형식은 .github/pull_request_template.md).
 #   main 머지 커밋이 PR 머지가 아니거나 릴리스 노트가 없으면 이미지 push · 배포를 하지 않는다.
 #   trainer 이미지(ghcr.io/devoops-team/trainer)는 Data 레포 trainer/에서 빌드 · 배포한다 (GPU-154)
@@ -13,7 +18,8 @@ on:
   pull_request:
     branches: [develop, main]
   push:
-    branches: [main]   # develop 커밋은 PR에서 점검 — push까지 걸면 같은 커밋이 두 번 돈다 (GPU-214)
+    # develop push는 이미지 빌드 · 스테이징 배포만 한다. lint · test는 PR에서 이미 했으므로 다시 돌리지 않는다 (GPU-214 · GPU-326)
+    branches: [develop, main]
 
 permissions:
   contents: read
@@ -30,7 +36,7 @@ jobs:
   # PR의 릴리스 노트 형식 검사는 release-notes.yml이 하므로 PR에서는 돌리지 않는다 (GPU-292).
   plan:
     name: version
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     uses: DevOops-Team/Gitops/.github/workflows/release-plan.yml@main
     permissions:
       contents: read
@@ -67,8 +73,8 @@ jobs:
   image:
     name: image
     needs: [plan]                        # 검사를 기다리지 않는다: PR에서는 병렬, main push에서는 검사 없음 (GPU-282)
-    # PR: plan이 건너뛰어져도 빌드한다(main 필수 검사). main push: 릴리스일 때만 (GPU-292)
-    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.plan.outputs.release == 'true') }}
+    # PR: 빌드만 (main 필수 검사). develop push: 빌드 · push → 스테이징. main push: 빌드하지 않고 promote가 승격 (GPU-326)
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.ref == 'refs/heads/develop') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -78,7 +84,7 @@ jobs:
       contents: read
       packages: write
     env:
-      PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.plan.outputs.release == 'true' }}
+      PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -94,14 +100,7 @@ jobs:
         with:
           images: ${{ env.IMAGE }}
           tags: |
-            type=semver,pattern={{version}},value=${{ needs.plan.outputs.version }},enable=${{ env.PUSH }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ needs.plan.outputs.version }},enable=${{ env.PUSH }}
-            type=raw,value=main
             type=sha,prefix=sha-,format=short
-          labels: |
-            ${{ env.PUSH == 'true' && format('org.opencontainers.image.description={0}', needs.plan.outputs.description) || '' }}
-          annotations: |
-            ${{ env.PUSH == 'true' && format('org.opencontainers.image.description={0}', needs.plan.outputs.description) || '' }}
       - id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -110,16 +109,91 @@ jobs:
           platforms: linux/amd64
           push: ${{ env.PUSH == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          annotations: ${{ steps.meta.outputs.annotations }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # GPU-326: develop 이미지를 온프레 스테이징(Gitops develop overlays/staging)에 반영한다.
+  #   봇 비밀키는 Environment gitops-deploy(배포 브랜치 develop · main)의 Secret DEPLOY_APP_PRIVATE_KEY.
+  deploy-staging:
+    name: gitops deploy (staging)
+    needs: [image]
+    # plan이 skipped(develop push)라 기본 success()면 이 job도 건너뛴다 → 결과를 직접 본다
+    if: ${{ !cancelled() && needs.image.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
+    uses: DevOops-Team/Gitops/.github/workflows/update-image.yml@main
+    with:
+      image: ${{ needs.image.outputs.image }}
+      digest: ${{ needs.image.outputs.digest }}
+      overlay: onprem/platform/backend/overlays/staging
+      branch: develop
+      app-id: ${{ vars.DEPLOY_APP_ID }}
+      gitops-repo: ${{ vars.GITOPS_REPO }}
+    secrets:
+      DEPLOY_APP_PRIVATE_KEY: ${{ secrets.DEPLOY_APP_PRIVATE_KEY }}     # 이름으로 넘김 — 값은 Environment gitops-deploy
+
+  # GPU-326: main 머지는 재빌드하지 않고, 스테이징에 올라갔던 develop 이미지(같은 digest)에 릴리스 태그만 붙인다.
+  #   원본 = 머지된 develop → main PR의 head 커밋 (merge · squash 모두). 트리가 main과 다르면(main에만 있는 변경) 실패한다.
+  #   develop push 이미지가 아직 없으면 최대 15분 기다린다. 그래도 없으면 실패 — 조용히 재빌드하지 않는다.
+  promote:
+    name: promote develop image
+    needs: [plan]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      image: ${{ env.IMAGE }}
+      digest: ${{ steps.promote.outputs.digest }}
+    permissions:
+      contents: read
+      packages: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: source
+        name: find the develop commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          read -r number head_ref head_sha < <(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" \
+            --jq '[.[] | select(.base.ref == "main" and .merged_at != null)][0] | "\(.number) \(.head.ref) \(.head.sha)"') || true
+          [ "$head_ref" = develop ] || { echo "::error::main 머지 PR(#${number})의 head가 develop이 아님: '$head_ref'"; exit 1; }
+          git diff --quiet "$head_sha" "$GITHUB_SHA" \
+            || { echo "::error::main 트리가 develop ${head_sha::7}와 다름 — 스테이징에서 본 이미지가 아니므로 승격하지 않는다"; exit 1; }
+          echo "sha=$head_sha" >> "$GITHUB_OUTPUT"
+          echo "PR #${number} ← develop ${head_sha::7}"
+      - id: promote
+        name: tag the develop image
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          src="$IMAGE:sha-${SOURCE_SHA::7}"
+          digest_of() { docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' 2>/dev/null | jq -r '.digest // empty'; }
+          digest=""
+          for i in $(seq 1 30); do
+            digest=$(digest_of "$src") && [ -n "$digest" ] && break
+            echo "$src 아직 없음 — develop push 이미지 빌드를 기다린다 ($i/30)"; sleep 30
+          done
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::$src 이미지 없음"; exit 1; }
+          docker buildx imagetools create -t "$IMAGE:$VERSION" -t "$IMAGE:${VERSION%.*}" -t "$IMAGE:main" -t "$IMAGE:sha-${GITHUB_SHA::7}" "$IMAGE@$digest"
+          got=$(digest_of "$IMAGE:$VERSION")
+          [ "$got" = "$digest" ] || { echo "::error::승격 후 digest가 바뀜: $digest → $got"; exit 1; }
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "### $IMAGE $VERSION ← sha-${SOURCE_SHA::7} \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
 
   # GPU-136: 이미지 push가 끝난 뒤 버전 봇이 태그 vX.Y.Z · Release를 만든다.
   #   Variable VERSION_APP_ID, 비밀키는 Environment release(main만)의 Secret VERSION_APP_PRIVATE_KEY.
   release:
     name: release
-    needs: [plan, image]
+    needs: [plan, promote]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.plan.outputs.release == 'true'
     uses: DevOops-Team/Gitops/.github/workflows/release-publish.yml@main
     with:
@@ -131,18 +205,18 @@ jobs:
 
   # GPU-114 · ADR-23: main 이미지 X.Y.Z@digest를 Gitops overlay에 반영한다.
   # 로직은 Gitops 재사용 워크플로 한 곳에 있다. 값은 Variables(DEPLOY_APP_ID · GITOPS_REPO · GITOPS_OVERLAY),
-  # 비밀키는 Environment gitops-deploy(main만)의 Secret DEPLOY_APP_PRIVATE_KEY (GPU-136).
+  # 비밀키는 Environment gitops-deploy(배포 브랜치 develop · main)의 Secret DEPLOY_APP_PRIVATE_KEY (GPU-136 · GPU-326).
   deploy:
     name: gitops deploy
-    needs: [plan, image, release]
+    needs: [plan, promote, release]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.plan.outputs.release == 'true'
     uses: DevOops-Team/Gitops/.github/workflows/update-image.yml@main
     with:
-      image: ${{ needs.image.outputs.image }}
-      digest: ${{ needs.image.outputs.digest }}
+      image: ${{ needs.promote.outputs.image }}
+      digest: ${{ needs.promote.outputs.digest }}
       version: ${{ needs.plan.outputs.version }}
       overlay: ${{ vars.GITOPS_OVERLAY }}
       app-id: ${{ vars.DEPLOY_APP_ID }}
       gitops-repo: ${{ vars.GITOPS_REPO }}
     secrets:
-      DEPLOY_APP_PRIVATE_KEY: ${{ secrets.DEPLOY_APP_PRIVATE_KEY }}     # 이름으로 넘김 — 값은 Environment gitops-deploy(main만)
+      DEPLOY_APP_PRIVATE_KEY: ${{ secrets.DEPLOY_APP_PRIVATE_KEY }}     # 이름으로 넘김 — 값은 Environment gitops-deploy
