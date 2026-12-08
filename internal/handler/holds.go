@@ -69,12 +69,21 @@ func (h HoldControl) request(c *gin.Context) {
 		return
 	}
 	in.Note = strings.TrimSpace(in.Note)
-	if !holdRequestID.MatchString(in.ID) || in.Generation < 1 || in.RecordedAt < 1 || in.ReasonCode == "" ||
+	if !holdRequestID.MatchString(in.ID) || in.StateVersion < 1 || in.Generation < 1 || in.RecordedAt < 1 || in.ReasonCode == "" ||
 		len(in.Note) > 1000 || (in.Action == model.HoldAfterRepair && in.Note == "") {
 		bad(c, "request UUID, source generation, reason code and HOLD timestamp are required; after-repair requests also require a note")
 		return
 	}
-	s, err := h.Service.Request(c.Request.Context(), c.Param("eventId"), h.Actor, in)
+	actor := h.Actor
+	// The trusted gateway overwrites this after Basic authentication.
+	if user := c.GetHeader("X-Hold-Operator"); user != "" {
+		if len(user) > 64 || !regexp.MustCompile(`^[A-Za-z0-9_.@-]+$`).MatchString(user) {
+			bad(c, "invalid operator identity")
+			return
+		}
+		actor += ":" + user
+	}
+	s, err := h.Service.Request(c.Request.Context(), c.Param("eventId"), actor, in)
 	if err != nil {
 		holdError(c, err)
 		return
@@ -83,6 +92,10 @@ func (h HoldControl) request(c *gin.Context) {
 }
 
 func holdError(c *gin.Context, err error) {
+	if errors.Is(err, repository.ErrHoldProjectionUnavailable) {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"code": "HOLD_PROJECTION_UNAVAILABLE", "error": "recovery projection is not available"})
+		return
+	}
 	if errors.Is(err, repository.ErrHoldChanged) {
 		c.JSON(http.StatusConflict, gin.H{"code": "HOLD_ACTION_UNAVAILABLE", "error": "HOLD changed, a request is pending, or the action is unavailable"})
 		return

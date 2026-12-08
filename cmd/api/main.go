@@ -105,20 +105,11 @@ func run() error {
 	go timeline.NewTracker(kube, timelineStore, model.ManagerCluster).Run(ctx, cfg.TimelinePoll)
 
 	var holds handler.HoldControl
-	if cfg.RecoveryTable != "" {
-		holdStore := repository.NewHolds(db, cfg.RecoveryTable, lifecycle, cfg.HoldEvidenceTopic)
-		if cfg.HoldEvidenceResultTopic != "" {
-			go repository.ConsumeHoldEvidenceResults(ctx, cfg.KafkaBootstrap, cfg.HoldEvidenceResultTopic, cfg.HoldEvidenceResultGroup,
-				func(operation context.Context, key string, body []byte) error {
-					return holdStore.ApplyEvidenceResult(operation, key, body, time.Now().UTC())
-				})
-		}
-		holds = handler.HoldControl{
-			Service: holdStore,
-			Token:   cfg.HoldOperatorToken,
-			Actor:   cfg.HoldOperatorActor,
-		}
+	if cfg.HoldControlsEnabled {
+		holds = handler.HoldControl{Service: repository.NewHolds(records, lifecycle, cfg.HoldEvidenceTopic, cfg.HoldOperatorToken),
+			Token: cfg.HoldOperatorToken, Actor: cfg.HoldOperatorActor}
 	}
+
 	gin.SetMode(gin.ReleaseMode)
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,

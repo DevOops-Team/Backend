@@ -539,7 +539,7 @@ paths:
     get:
       tags: [admin]
       operationId: getAdminHold
-      summary: 복구 사건의 현재 상태와 허용 조치 조회
+      summary: PostgreSQL에 반영된 복구 상태와 허용 조치 조회
       security: [{ HoldOperatorBearer: [] }]
       parameters:
         - name: eventId
@@ -555,7 +555,7 @@ paths:
               schema: { $ref: "#/components/schemas/AdminHoldStatus" }
         "401": { description: 운영자 인증 필요 }
         "404": { description: 원본 사건 없음 }
-        "503": { description: HOLD 제어 미설정 }
+        "503": { description: HOLD 제어 미설정 또는 PostgreSQL 상태 조회 불가 }
   /api/admin/holds/{eventId}/requests:
     post:
       tags: [admin]
@@ -573,13 +573,14 @@ paths:
           application/json:
             schema:
               type: object
-              required: [requestId, action, generation, reasonCode, holdRecordedAt]
+              required: [requestId, action, generation, reasonCode, holdRecordedAt, stateVersion]
               properties:
                 requestId: { type: string, format: uuid, description: 같은 요청의 HTTP 재시도 시 동일한 UUID 사용 }
                 action: { type: string, enum: [recheck_placement, recheck_fault, recheck_init, recheck_after_repair] }
                 generation: { type: integer, minimum: 1 }
                 reasonCode: { type: string }
                 holdRecordedAt: { type: integer, minimum: 1 }
+                stateVersion: { type: integer, minimum: 1 }
                 note: { type: string, maxLength: 1000, description: 수정 후 재검토에는 검증 메모 필수 }
       responses:
         "202":
@@ -591,7 +592,7 @@ paths:
         "401": { description: 운영자 인증 필요 }
         "404": { description: 원본 사건 없음 }
         "409": { description: 상태 변경·허용되지 않은 조치·미완료 요청 }
-        "503": { description: HOLD 제어 미설정 }
+        "503": { description: HOLD 제어 미설정 또는 PostgreSQL 상태 조회 불가 }
 
 components:
   securitySchemes:
@@ -667,6 +668,9 @@ components:
     AdminHoldStatus:
       type: object
       properties:
+        stateVersion: { type: integer }
+        observedAt: { type: string, format: date-time }
+        projectionFresh: { type: boolean }
         sourceEventId: { type: string }
         jobId: { type: string }
         generation: { type: integer }
@@ -688,11 +692,12 @@ components:
       properties:
         requestId: { type: string, format: uuid }
         action: { type: string }
-        state: { type: string, enum: [accepted, published, consumed, expired, completed] }
+        state: { type: string, enum: [accepted, published, consumed, expired, completed, rejected] }
         resultCode: { type: string, enum: [published, no_evidence, lookup_failed, execution_inactive], description: 분류기 조사 결과이며 복구 완료가 아님 }
         newEventId: { type: string, description: published 결과에서 발행된 새 gpu.fault 사건 ID }
         resultAt: { type: string, format: date-time }
         retryable: { type: boolean, description: 현재 HOLD에서 새 요청 UUID로 재조회 가능 여부 }
+        message: { type: string }
     GPUOverview:
       type: object
       required: [cluster, clusters, inventoryStatus, observedAt, metricsStatus, nodes, devices]
