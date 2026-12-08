@@ -19,12 +19,14 @@ type Config struct {
 	FencingTable  string // FENCING_TABLE: generation · owner · approved checkpoint (ADR-6)
 	// KAFKA_BOOTSTRAP: brokers for job.lifecycle ("host:port,..."): the backend publishes job.submitted.
 	// Empty = no events (local runs). Also passed to the ckpt-sidecar in the JobSet.
-	RecoveryTable     string // recovery inbox table; empty disables admin HOLD controls
-	HoldOperatorToken string
-	HoldOperatorActor string
-	HoldEvidenceTopic string // dedicated request topic; empty disables evidence dispatch
-	KafkaBootstrap    string
-	KafkaTopic        string // KAFKA_TOPIC_LIFECYCLE
+	RecoveryTable           string // recovery inbox table; empty disables admin HOLD controls
+	HoldOperatorToken       string
+	HoldOperatorActor       string
+	HoldEvidenceTopic       string // dedicated request topic; empty disables evidence dispatch
+	HoldEvidenceResultTopic string
+	HoldEvidenceResultGroup string
+	KafkaBootstrap          string
+	KafkaTopic              string // KAFKA_TOPIC_LIFECYCLE
 	// PGHOST: the data database (PostgreSQL gpuf_data) the screens read status · progress · timeline from,
 	// as backend_ro. The other libpq variables (PGPORT · PGDATABASE · PGUSER · PGPASSWORD · PGSSLMODE)
 	// are read by the driver. Empty = cluster state only (local runs).
@@ -82,6 +84,20 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if cfg.HoldEvidenceTopic != "" && (cfg.RecoveryTable == "" || cfg.KafkaBootstrap == "" || cfg.HoldEvidenceTopic == cfg.KafkaTopic) {
 		return Config{}, errors.New("HOLD evidence dispatch requires HOLD controls, Kafka brokers and a dedicated topic")
+	}
+	cfg.HoldEvidenceResultTopic = strings.TrimSpace(getenv("HOLD_EVIDENCE_RESULT_TOPIC"))
+	cfg.HoldEvidenceResultGroup = strings.TrimSpace(getenv("HOLD_EVIDENCE_RESULT_GROUP"))
+	if cfg.HoldEvidenceTopic != "" {
+		if cfg.HoldEvidenceResultTopic == "" {
+			cfg.HoldEvidenceResultTopic = "recovery.evidence.result"
+		}
+		if cfg.HoldEvidenceResultGroup == "" {
+			cfg.HoldEvidenceResultGroup = "backend-hold-evidence-" + cfg.RecoveryTable
+		}
+	}
+	if (cfg.HoldEvidenceResultTopic != "" && (cfg.HoldEvidenceTopic == "" || cfg.HoldEvidenceResultTopic == cfg.HoldEvidenceTopic || cfg.HoldEvidenceResultTopic == cfg.KafkaTopic)) ||
+		(cfg.HoldEvidenceResultGroup != "" && cfg.HoldEvidenceResultTopic == "") {
+		return Config{}, errors.New("HOLD result consumer requires HOLD evidence dispatch and a distinct result topic")
 	}
 	poll, err := time.ParseDuration(get("TIMELINE_POLL", "5s"))
 	if err != nil || poll <= 0 {

@@ -33,7 +33,11 @@ type HoldRequest struct {
 }
 
 type HoldRequestStatus struct {
-	ID     string `json:"requestId"`
-	Action string `json:"action"`
-	State  string `json:"state"`
+	ResultCode string `json:"resultCode,omitempty"`
+	NewEventID string `json:"newEventId,omitempty"`
+	ResultAt   string `json:"resultAt,omitempty"`
+	Retryable  bool   `json:"retryable"`
+	ID         string `json:"requestId"`
+	Action     string `json:"action"`
+	State      string `json:"state"`
 }

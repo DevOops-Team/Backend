@@ -117,3 +117,5 @@ func submittedRecord(e model.SubmittedEvent) (string, []byte, error) {
 	}
 	return e.JobID, body, nil
 }
+
+func (l *Lifecycle) holdPublishingEnabled() bool { return l != nil && l.client != nil }

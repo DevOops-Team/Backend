@@ -688,7 +688,11 @@ components:
       properties:
         requestId: { type: string, format: uuid }
         action: { type: string }
-        state: { type: string, enum: [accepted, published, consumed, expired] }
+        state: { type: string, enum: [accepted, published, consumed, expired, completed] }
+        resultCode: { type: string, enum: [published, no_evidence, lookup_failed, execution_inactive], description: 분류기 조사 결과이며 복구 완료가 아님 }
+        newEventId: { type: string, description: published 결과에서 발행된 새 gpu.fault 사건 ID }
+        resultAt: { type: string, format: date-time }
+        retryable: { type: boolean, description: 현재 HOLD에서 새 요청 UUID로 재조회 가능 여부 }
     GPUOverview:
       type: object
       required: [cluster, clusters, inventoryStatus, observedAt, metricsStatus, nodes, devices]
