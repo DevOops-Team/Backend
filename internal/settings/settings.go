@@ -143,9 +143,9 @@ type Hyperparameter struct {
 // Checkpoint holds the Young/Daly inputs (design §5). The backend turns them into a time interval;
 // train.py turns the interval into a step interval once it has measured its step time.
 //
-// EverySteps > 0 overrides that with a fixed step interval (GPU-298: save every 100 steps for recovery
-// tests). The Young/Daly inputs stay and are still computed into config.json; set every_steps to 0 to
-// go back to the computed interval.
+// EverySteps > 0 overrides that with a fixed step interval (GPU-298 used 100 for recovery tests).
+// The default is 0 = the computed Young/Daly interval (GPU-378); the Young/Daly inputs are always
+// computed into config.json, so a fixed interval can come back with a settings change alone.
 type Checkpoint struct {
 	EverySteps          int64   `json:"every_steps"`            // fixed save interval in steps; 0 = Young/Daly (GPU-298)
 	BytesPerParam       float64 `json:"bytes_per_param"`        // checkpoint bytes per saved parameter: fp32 weight 4 + Adam moments 8 (GPU-261)

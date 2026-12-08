@@ -287,9 +287,9 @@ func TestSubmitQLoRAWritesTheAdapterIntoConfigAndSizesTheCheckpointByIt(t *testi
 		t.Errorf("config schema %d finetune %+v, want 4 · qlora with the default LoRA", cfg.SchemaVersion, cfg.Finetune)
 	}
 	// 어댑터 16 · (128 + 80 + 80 + 128 + 192 · 3) = 15,872개 × 12 B ÷ 2 pods → 1 ms 남짓, 하한 300 s
-	// 고정 100 step (GPU-298)과 함께 Young/Daly 값도 그대로 채운다 (every_steps 0이면 그걸로 복구)
-	if cfg.CheckpointPolicy.EverySteps != 100 || cfg.CheckpointPolicy.EstimatedSaveSeconds != 0 || cfg.CheckpointPolicy.IntervalSeconds != 300 {
-		t.Errorf("policy %+v, want every 100 steps, the adapter's tiny save and the 300 s floor", cfg.CheckpointPolicy)
+	// 기본은 Young/Daly 간격 (GPU-378): 고정 간격 every_steps는 0이라 trainer가 interval_seconds를 step으로 바꾼다
+	if cfg.CheckpointPolicy.EverySteps != 0 || cfg.CheckpointPolicy.EstimatedSaveSeconds != 0 || cfg.CheckpointPolicy.IntervalSeconds != 300 {
+		t.Errorf("policy %+v, want no fixed step interval, the adapter's tiny save and the 300 s floor", cfg.CheckpointPolicy)
 	}
 	if got := sched.js.GetAnnotations()[model.FinetuneAnnotation]; got != "qlora" {
 		t.Errorf("JobSet annotation %s = %q, want qlora", model.FinetuneAnnotation, got)
