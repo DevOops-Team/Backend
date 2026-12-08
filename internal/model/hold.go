@@ -8,6 +8,9 @@ const (
 )
 
 type HoldStatus struct {
+	StateVersion      int64              `json:"stateVersion"`
+	ObservedAt        string             `json:"observedAt"`
+	ProjectionFresh   bool               `json:"projectionFresh"`
 	EventID           string             `json:"sourceEventId"`
 	JobID             string             `json:"jobId"`
 	Generation        int                `json:"generation"`
@@ -24,12 +27,13 @@ type HoldStatus struct {
 }
 
 type HoldRequest struct {
-	ID         string `json:"requestId"`
-	Action     string `json:"action"`
-	Generation int    `json:"generation"`
-	RecordedAt int    `json:"holdRecordedAt"`
-	ReasonCode string `json:"reasonCode"`
-	Note       string `json:"note"`
+	StateVersion int64  `json:"stateVersion"`
+	ID           string `json:"requestId"`
+	Action       string `json:"action"`
+	Generation   int    `json:"generation"`
+	RecordedAt   int    `json:"holdRecordedAt"`
+	ReasonCode   string `json:"reasonCode"`
+	Note         string `json:"note"`
 }
 
 type HoldRequestStatus struct {
@@ -40,4 +44,19 @@ type HoldRequestStatus struct {
 	ID         string `json:"requestId"`
 	Action     string `json:"action"`
 	State      string `json:"state"`
+	Message    string `json:"message,omitempty"`
+}
+
+type HoldProjectionRequest struct {
+	SourceEventID string            `json:"sourceEventId"`
+	JobID         string            `json:"jobId"`
+	Cluster       string            `json:"cluster"`
+	Actor         string            `json:"actor"`
+	Generation    int               `json:"generation"`
+	StateVersion  int64             `json:"stateVersion"`
+	RecordedAt    int               `json:"holdRecordedAt"`
+	ReasonCode    string            `json:"reasonCode"`
+	Note          string            `json:"note"`
+	ExpiresAt     int64             `json:"expiresAt"`
+	Status        HoldRequestStatus `json:"status"`
 }

@@ -19,7 +19,7 @@ func (r *JobRecords) Incidents(ctx context.Context, q model.IncidentQuery) ([]mo
  COALESCE(to_jsonb(v)->>'recovery_action',''),COALESCE(to_jsonb(v)->>'recovery_state',''),
  COALESCE(to_jsonb(v)->>'source_event_id',''),COALESCE(to_jsonb(v)->>'fault_event_id',''),COALESCE(to_jsonb(v)->>'dedup_key','')
  FROM data.v_ui_incident_events v
- WHERE ($1='' OR job_id=$1) AND ($2='' OR origin=$2) AND ($3='' OR recovery_id=$3)
+ WHERE event_type<>'recovery.state' AND ($1='' OR job_id=$1) AND ($2='' OR origin=$2) AND ($3='' OR recovery_id=$3)
  AND ($4 OR event_class<>'lifecycle') AND ($5::timestamptz IS NULL OR (occurred_at,event_id)<($5,$6))
  ORDER BY occurred_at DESC,event_id DESC LIMIT $7`, q.JobID, q.Origin, q.RecoveryID, q.IncludeLifecycle, q.Before, q.BeforeID, q.Limit)
 	if err != nil {
