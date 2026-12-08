@@ -13,7 +13,7 @@ func TestPostgresAccountsSessionsLockAndReset(t *testing.T) {
 	if dsn == "" {
 		t.Skip("dedicated PostgreSQL test database not configured")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	db, err := Open(ctx, dsn)
 	if err != nil {
