@@ -94,6 +94,10 @@ func (h *Holds) status(item map[string]types.AttributeValue, now time.Time) mode
 	if holdNotCancelled(item["relocation_cancelled"]) && s.State == "HOLD" && stringOf(item["reason"]) != "" &&
 		s.Generation > 0 && s.RecordedAt > 0 && s.JobID != "" && s.Cluster != "" {
 		action := holdAction(s.ReasonCode)
+		// Capacity rechecks may only reopen the original, unsubmitted recovery.
+		if stragglerCapacityHold(s.ReasonCode) && s.RelocationRequest != "" {
+			action = ""
+		}
 		if action == model.HoldAfterRepair || (action != "" && h.topic != "" && h.kafka != nil && h.kafka.holdPublishingEnabled()) {
 			s.AvailableActions = append(s.AvailableActions, action)
 		}
@@ -127,11 +131,16 @@ func holdAction(reason string) string {
 		return model.HoldFault
 	case "init_identity_missing", "init_jobset_unverified":
 		return model.HoldInit
-	case "init_non_transient_failure", "config_mismatch", "registration_missing", "api_attempts_exhausted", "operation_error":
+	case "init_non_transient_failure", "config_mismatch", "registration_missing", "api_attempts_exhausted", "operation_error",
+		"straggler_capacity_insufficient", "straggler_capacity_unknown":
 		return model.HoldAfterRepair
 	default:
 		return ""
 	}
+}
+
+func stragglerCapacityHold(reason string) bool {
+	return reason == "straggler_capacity_insufficient" || reason == "straggler_capacity_unknown"
 }
 
 func requestStatus(req map[string]types.AttributeValue, action, consumed string, now time.Time) *model.HoldRequestStatus {
