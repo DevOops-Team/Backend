@@ -1,7 +1,7 @@
-# 운영자 로그인
+# 일반 사용자·운영자 로그인
 
 Backend가 PostgreSQL 계정과 세션을 검증한다. `/api/admin/*` 조회·조치 모두 세션이 필수다.
-Frontend `/login`에서 로그인하면 `/admin`으로 이동한다. nginx도 `/admin` 요청마다 Backend `/api/auth/session`을 확인한다.
+Frontend `/login`에서 로그인하면 서버가 확인한 role이 `user`인 계정은 `/trainings`, `operator`는 `/admin`으로 이동한다. nginx는 `/admin` 요청마다 Backend `/api/auth/operator-session`을 확인하고 일반 사용자 세션은 403으로 차단한다. `/api/auth/session`은 두 역할의 신원을 반환한다.
 기존 Basic 인증·gateway Bearer·X-Hold-Operator로 로그인하지 않는다. HOLD의 HMAC 서명용 내부 토큰은 기존대로 서버에만 둔다.
 
 ## 계정·권한 준비
@@ -12,6 +12,8 @@ Frontend `/login`에서 로그인하면 `/admin`으로 이동한다. nginx도 `/
 ```sh
 go run ./cmd/operator-admin --initial
 # 비밀번호 변경: go run ./cmd/operator-admin admin
+# 일반 사용자 계정 등록/변경 (비밀번호는 터미널에서 숨겨 입력)
+go run ./cmd/operator-admin --role user <username>
 ```
 
 초기 등록은 요청한 admin 계정을 bcrypt 해시로 1회 등록하며 기존 계정을 덮어쓰지 않는다. 비밀번호를 바꿀 때는 --initial 대신 admin을 주고 터미널 Password/Confirm password에 입력한다. 비밀번호는 명령행 인자·로그·SQL 파일·Git에 넣지 않는다.
@@ -42,10 +44,15 @@ Backend에 `OPERATOR_DATABASE_URL` Secret을 주입한다. 관리자 DSN은 런�
 
 ## 적용 순서 및 확인
 
-1. 스키마·초기 계정·런타임 DB 권한 준비.
+1. 관리자 CLI의 스키마 마이그레이션으로 기존 operator 전용 role CHECK를 user/operator로 변경하고 계정을 준비한다. 런타임 DSN으로 DDL을 실행하지 않는다. 기존 운영자 역할은 유지한다.
 2. Backend 이미지와 OPERATOR_DATABASE_URL/ALLOWED_ORIGIN 적용. 로그인 세션 및 비로그인 API 401 확인.
-3. Frontend 이미지 적용. `/login` 로그인 → `/admin`, 로그아웃 → `/login` 확인.
+3. Frontend 이미지 적용. 운영자 로그인 → `/admin`, 일반 사용자 로그인 → `/trainings`, 로그아웃 → `/login` 확인. 일반 사용자 세션의 `/admin`·`/api/admin/*` 403도 확인.
 4. 잘못된 비밀번호, 직접 `/admin`, 직접 `/api/admin/*`, 만료·삭제 세션과 DB 장애 차단 확인.
 5. HOLD API의 actor가 세션의 운영자이고, 기존 HMAC·조치 조건 검증은 유지되는지 확인.
 
 이 변경은 운영 Secret/DB 계정을 자동 생성하거나 운영 클러스터에 배포하지 않는다. 기존 GitOps Basic auth Secret mount는 불필요해지며 별도 정리할 수 있다.
+
+## 범위
+
+계정은 운영자가 CLI로 등록한다. 공개 회원가입·계정별 학습 데이터 분리·학습 API 로그인 강제는 포함하지 않는다. 기존 공개 학습 경로의 정책은 유지한다. HTTP 입력의 role은 권한에 사용하지 않으며, 역할 변경은 version 증가로 기존 세션을 무효화한다. Frontend의 새 역할 UI 전에 Backend와 DB CHECK 마이그레이션을 적용한다. 구버전 Backend는 operator-session 경로가 없어 새 nginx가 관리자 페이지를 안전하게 차단할 수 있으므로 Backend 먼저 배포한다.
+

@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"os"
 	"time"
@@ -16,12 +17,27 @@ func run() error {
 	if dsn == "" {
 		return fmt.Errorf("OPERATOR_ADMIN_DATABASE_URL is required")
 	}
-	initial := len(os.Args) == 2 && os.Args[1] == "--initial"
+	flags := flag.NewFlagSet("operator-admin", flag.ContinueOnError)
+	initialFlag := flags.Bool("initial", false, "seed initial operator")
+	role := flags.String("role", "operator", "account role: user or operator")
+	if err := flags.Parse(os.Args[1:]); err != nil {
+		return err
+	}
+	if *role != "user" && *role != "operator" {
+		return fmt.Errorf("role must be user or operator")
+	}
+	initial := *initialFlag
+	if initial && (*role != "operator" || flags.NArg() != 0) {
+		return fmt.Errorf("--initial only seeds the initial operator")
+	}
+	if flags.NArg() > 1 {
+		return fmt.Errorf("only one username is accepted")
+	}
 	user := "admin"
 	var password []byte
 	if !initial {
-		if len(os.Args) > 1 {
-			user = os.Args[1]
+		if flags.NArg() == 1 {
+			user = flags.Arg(0)
 		}
 		fmt.Fprint(os.Stderr, "Password: ")
 		var err error
@@ -58,10 +74,10 @@ func run() error {
 	if initial {
 		return db.SeedInitial(ctx)
 	}
-	if err = db.Provision(ctx, user, string(password)); err != nil {
+	if err = db.ProvisionRole(ctx, user, string(password), *role); err != nil {
 		return err
 	}
-	fmt.Fprintln(os.Stdout, "Operator saved; previous sessions invalidated.")
+	fmt.Fprintln(os.Stdout, "Account saved; previous sessions invalidated.")
 	return nil
 }
 func main() {
