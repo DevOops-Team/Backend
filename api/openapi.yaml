@@ -623,7 +623,7 @@ paths:
               required: [requestId, action, generation, reasonCode, holdRecordedAt, stateVersion]
               properties:
                 requestId: { type: string, format: uuid, description: 같은 요청의 HTTP 재시도 시 동일한 UUID 사용 }
-                action: { type: string, enum: [recheck_placement, recheck_fault, recheck_init, recheck_after_repair] }
+                action: { type: string, enum: [recheck_fault, recheck_after_repair] }
                 generation: { type: integer, minimum: 1 }
                 reasonCode: { type: string }
                 holdRecordedAt: { type: integer, minimum: 1 }
@@ -736,13 +736,15 @@ components:
         latestRequest: { $ref: "#/components/schemas/AdminHoldRequest" }
     AdminHoldRequest:
       type: object
-      required: [requestId, action, state]
+      required: [requestId, action, handler, state]
       properties:
         requestId: { type: string, format: uuid }
-        action: { type: string }
+        action: { type: string, enum: [recheck_fault, recheck_after_repair] }
+        handler: { type: string, enum: [controller, classifier] }
+        outcome: { type: string, description: new_fault_event 또는 request_state이며 복구 완료를 뜻하지 않음 }
         state: { type: string, enum: [accepted, published, consumed, expired, completed, rejected] }
         resultCode: { type: string, enum: [published, no_evidence, lookup_failed, execution_inactive], description: 분류기 조사 결과이며 복구 완료가 아님 }
-        newEventId: { type: string, description: published 결과에서 발행된 새 gpu.fault 사건 ID }
+        newEventId: { type: string, description: 선택 항목이며 분류기 계약에 없으면 추정하지 않는 새 사건 ID }
         resultAt: { type: string, format: date-time }
         retryable: { type: boolean, description: 현재 HOLD에서 새 요청 UUID로 재조회 가능 여부 }
         message: { type: string }
