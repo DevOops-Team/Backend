@@ -122,11 +122,12 @@ func TestMalformedEvidenceResultDoesNotReadOrWrite(t *testing.T) {
 			h, db, now := resultFixture()
 			var body map[string]any
 			_ = json.Unmarshal(resultBody("published"), &body)
-			if field == "result_code" || field == "request_id" || field == "action" {
+			switch field {
+			case "result_code", "request_id", "action":
 				body["payload"].(map[string]any)[field] = "bad"
-			} else if field == "new_event_id" {
+			case "new_event_id":
 				delete(body["payload"].(map[string]any), field)
-			} else {
+			default:
 				body[field] = "bad"
 			}
 			encoded, _ := json.Marshal(body)
