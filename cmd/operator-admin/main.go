@@ -16,29 +16,34 @@ func run() error {
 	if dsn == "" {
 		return fmt.Errorf("OPERATOR_ADMIN_DATABASE_URL is required")
 	}
+	initial := len(os.Args) == 2 && os.Args[1] == "--initial"
 	user := "admin"
-	if len(os.Args) > 1 {
-		user = os.Args[1]
-	}
-	fmt.Fprint(os.Stderr, "Password: ")
-	password, err := term.ReadPassword(int(os.Stdin.Fd()))
-	fmt.Fprintln(os.Stderr)
-	if err != nil {
-		return err
-	}
-	defer clear(password)
-	if len(password) < 8 || len(password) > 72 {
-		return fmt.Errorf("password must contain 8 to 72 bytes")
-	}
-	fmt.Fprint(os.Stderr, "Confirm password: ")
-	confirm, err := term.ReadPassword(int(os.Stdin.Fd()))
-	fmt.Fprintln(os.Stderr)
-	if err != nil {
-		return err
-	}
-	defer clear(confirm)
-	if string(confirm) != string(password) {
-		return fmt.Errorf("passwords do not match")
+	var password []byte
+	if !initial {
+		if len(os.Args) > 1 {
+			user = os.Args[1]
+		}
+		fmt.Fprint(os.Stderr, "Password: ")
+		var err error
+		password, err = term.ReadPassword(int(os.Stdin.Fd()))
+		fmt.Fprintln(os.Stderr)
+		if err != nil {
+			return err
+		}
+		defer clear(password)
+		if len(password) < 8 || len(password) > 72 {
+			return fmt.Errorf("password must contain 8 to 72 bytes")
+		}
+		fmt.Fprint(os.Stderr, "Confirm password: ")
+		confirm, err := term.ReadPassword(int(os.Stdin.Fd()))
+		fmt.Fprintln(os.Stderr)
+		if err != nil {
+			return err
+		}
+		defer clear(confirm)
+		if string(confirm) != string(password) {
+			return fmt.Errorf("passwords do not match")
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -49,6 +54,9 @@ func run() error {
 	defer db.Close()
 	if err = db.Migrate(ctx); err != nil {
 		return err
+	}
+	if initial {
+		return db.SeedInitial(ctx)
 	}
 	if err = db.Provision(ctx, user, string(password)); err != nil {
 		return err

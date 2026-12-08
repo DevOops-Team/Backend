@@ -18,6 +18,9 @@ import (
 //go:embed schema.sql
 var Schema string
 
+//go:embed initial.sql
+var initialAccount string
+
 var ErrCredentials = errors.New("invalid operator credentials")
 
 type Store interface {
@@ -130,3 +133,9 @@ func (p *Postgres) Provision(ctx context.Context, username, password string) err
 	return err
 }
 func (p *Postgres) Migrate(ctx context.Context) error { _, err := p.pool.Exec(ctx, Schema); return err }
+
+// SeedInitial creates the requested initial operator once and never overwrites an account.
+func (p *Postgres) SeedInitial(ctx context.Context) error {
+	_, err := p.pool.Exec(ctx, initialAccount)
+	return err
+}

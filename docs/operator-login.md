@@ -10,10 +10,11 @@ Frontend `/login`에서 로그인하면 `/admin`으로 이동한다. nginx도 `/
 관리 권한의 별도 접속 문자열을 `OPERATOR_ADMIN_DATABASE_URL`에 주입하고 다음을 실행한다:
 
 ```sh
-go run ./cmd/operator-admin admin
+go run ./cmd/operator-admin --initial
+# 비밀번호 변경: go run ./cmd/operator-admin admin
 ```
 
-터미널의 Password/Confirm password에 초기 비밀번호를 입력한다. 비밀번호는 명령행 인자·로그·SQL 파일·Git에 넣지 않는다.
+초기 등록은 요청한 admin 계정을 bcrypt 해시로 1회 등록하며 기존 계정을 덮어쓰지 않는다. 비밀번호를 바꿀 때는 --initial 대신 admin을 주고 터미널 Password/Confirm password에 입력한다. 비밀번호는 명령행 인자·로그·SQL 파일·Git에 넣지 않는다.
 명령은 service_auth 스키마를 생성하고 bcrypt(cost 12) 해시만 저장한다. 기존 계정을 갱신하면 버전을 올려 이전 세션을 무효화한다.
 런타임 전용 DB 역할(예: backend_auth)은 별도로 만들고 다음 권한만 부여한다. 비밀번호는 운영 Secret에서 관리한다.
 
