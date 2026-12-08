@@ -2,13 +2,13 @@ package handler
 
 import (
 	"context"
-	"crypto/sha256"
-	"crypto/subtle"
+
 	"errors"
 	"net/http"
 	"regexp"
 	"strings"
 
+	"github.com/DevOops-Team/Backend/internal/operator"
 	"github.com/gin-gonic/gin"
 
 	"github.com/DevOops-Team/Backend/internal/model"
@@ -37,11 +37,8 @@ func (h HoldControl) protect(c *gin.Context) {
 		c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"code": "HOLD_CONTROL_DISABLED", "error": "HOLD controls are not configured"})
 		return
 	}
-	value, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
-	expected, presented := sha256.Sum256([]byte(h.Token)), sha256.Sum256([]byte(value))
-	if !ok || subtle.ConstantTimeCompare(expected[:], presented[:]) != 1 {
-		c.Header("WWW-Authenticate", "Bearer")
-		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"code": "OPERATOR_AUTH_REQUIRED", "error": "operator authentication required"})
+	if c.GetString(operator.IdentityKey) == "" {
+		c.AbortWithStatusJSON(401, gin.H{"code": "OPERATOR_AUTH_REQUIRED"})
 		return
 	}
 	if !holdEventID.MatchString(c.Param("eventId")) {
@@ -74,15 +71,7 @@ func (h HoldControl) request(c *gin.Context) {
 		bad(c, "request UUID, source generation, reason code and HOLD timestamp are required; after-repair requests also require a note")
 		return
 	}
-	actor := h.Actor
-	// The trusted gateway overwrites this after Basic authentication.
-	if user := c.GetHeader("X-Hold-Operator"); user != "" {
-		if len(user) > 64 || !regexp.MustCompile(`^[A-Za-z0-9_.@-]+$`).MatchString(user) {
-			bad(c, "invalid operator identity")
-			return
-		}
-		actor += ":" + user
-	}
+	actor := c.GetString(operator.IdentityKey)
 	s, err := h.Service.Request(c.Request.Context(), c.Param("eventId"), actor, in)
 	if err != nil {
 		holdError(c, err)
