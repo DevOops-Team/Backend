@@ -69,6 +69,6 @@
   },
   "named_datasets": {
     "devoops": { "id": "qwen25-14b-wikitext103", "version": 1 },
-    "yolo": { "id": "yolo26n-visdrone", "version": 2 }
+    "yolo": { "id": "yolo26n-visdrone", "version": 3 }
   }
 }
