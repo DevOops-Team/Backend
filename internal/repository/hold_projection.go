@@ -46,8 +46,41 @@ func (r *JobRecords) ReadHoldRequest(ctx context.Context, id, requestID string) 
 		return nil, fmt.Errorf("%w: request view query", ErrHoldProjectionUnavailable)
 	}
 	var result model.HoldProjectionRequest
-	if json.Unmarshal(raw, &result) != nil || result.SourceEventID != id || result.Status.ID == "" {
+	if json.Unmarshal(raw, &result) != nil || result.SourceEventID != id || result.Status.ID == "" || (requestID != "" && result.Status.ID != requestID) || !validHoldProjectionRequest(result) {
 		return nil, ErrHoldProjectionUnavailable
 	}
 	return &result, nil
+}
+
+// 023 is required: do not guess handlers or turn an uncorrelated result into success.
+func validHoldProjectionRequest(r model.HoldProjectionRequest) bool {
+	handler := model.HoldHandler(r.Action)
+	s := r.Status
+	if handler == "" || r.Handler != handler || s.Action != r.Action || s.Handler != handler {
+		return false
+	}
+	if s.State == "published" && s.Outcome == "" {
+		return true
+	}
+	if handler == "controller" {
+		switch s.State {
+		case "accepted", "consumed", "rejected", "expired":
+			return s.Outcome == s.State
+		default:
+			return false
+		}
+	}
+	if s.State != "completed" {
+		return false
+	}
+	switch s.ResultCode {
+	case "published":
+		return s.Outcome == "new_fault_event" && !s.Retryable
+	case "no_evidence", "lookup_failed":
+		return s.Outcome == s.ResultCode && s.Retryable
+	case "execution_inactive":
+		return s.Outcome == s.ResultCode && !s.Retryable
+	default:
+		return false
+	}
 }

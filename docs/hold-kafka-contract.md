@@ -64,3 +64,22 @@ then sync onprem overlays. All onprem control flags are enabled; missing depende
 Bootstrap never overwrites existing secrets or prints passwords/tokens. Login at /api/admin/holds/login over HTTPS.
 Backend #63/Frontend #59 earlier direct-DynamoDB HOLD descriptions are superseded by this contract.
 No live DB migration, Kafka setup or AWS permission grant is performed by this PR.
+
+
+## Data 023 contract (GPU-379)
+
+Only recheck_after_repair/controller and recheck_fault/classifier are supported. Placement/init
+requeries are not public actions. Both request and status carry action and handler; Backend rejects
+missing or mismatched fields rather than guessing. Latest receipts must match job, cluster,
+generation, stateVersion, reason and HOLD timestamp before attaching to current state.
+Classifier completed/published means outcome=new_fault_event, never recovery completion.
+newEventId is optional: the classifier contract does not require that extra field.
+Controller outcome equals request_state (accepted/consumed/rejected/expired), never completed.
+Frontend hides unsupported actions and fails closed on invalid receipt identity/outcome.
+
+Activation order: Data #118 merge -> operating DB 023 applied as data_app -> confirm read-only
+preflight with tools/check_hold_projection_023.sql as backend_ro -> Collector subscriptions and
+fresh recovery.state projection -> controller hold_control -> Backend/Frontend operator verification.
+The GitOps config may already say enabled=true; that is not evidence of runtime readiness or SQL application.
+SSH access to the operating database is not available in the coding sandbox, so the preflight was
+not run against production by this change. Do not report runtime activation based only on Git.

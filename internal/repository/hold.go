@@ -53,10 +53,11 @@ func (h *Holds) Get(ctx context.Context, id string) (model.HoldStatus, error) {
 	if err != nil {
 		return s, err
 	}
-	if latest != nil && latest.RecordedAt == s.RecordedAt && latest.Generation == s.Generation && latest.ReasonCode == s.ReasonCode {
+	if latest != nil && validHoldProjectionRequest(*latest) && latest.JobID == s.JobID && latest.Cluster == s.Cluster && latest.StateVersion == s.StateVersion && latest.RecordedAt == s.RecordedAt && latest.Generation == s.Generation && latest.ReasonCode == s.ReasonCode {
 		copy := latest.Status
 		if copy.State != "consumed" && copy.State != "completed" && copy.State != "rejected" && latest.ExpiresAt <= time.Now().Unix() {
 			copy.State = "expired"
+			copy.Outcome = "expired"
 		}
 		s.LatestRequest = &copy
 	}
@@ -99,6 +100,9 @@ func (h *Holds) Request(ctx context.Context, id, actor string, in model.HoldRequ
 		return nil, err
 	}
 	if old != nil {
+		if !validHoldProjectionRequest(*old) {
+			return nil, ErrHoldProjectionUnavailable
+		}
 		if old.SourceEventID != id || old.Actor != actor || old.Generation != in.Generation || old.ReasonCode != in.ReasonCode ||
 			old.RecordedAt != in.RecordedAt || old.StateVersion != in.StateVersion || old.Status.Action != in.Action || old.Note != in.Note {
 			return nil, ErrHoldChanged
@@ -124,7 +128,7 @@ func (h *Holds) Request(ctx context.Context, id, actor string, in model.HoldRequ
 		return nil, fmt.Errorf("publish HOLD command: %w", err)
 	}
 	// This only acknowledges Kafka delivery; controller authorization and execution happen later.
-	return &model.HoldRequestStatus{ID: in.ID, Action: in.Action, State: "published"}, nil
+	return &model.HoldRequestStatus{ID: in.ID, Action: in.Action, Handler: model.HoldHandler(in.Action), State: "published"}, nil
 }
 func validHoldRequest(s model.HoldStatus, in model.HoldRequest) bool {
 	return s.State == "HOLD" && s.ProjectionFresh && s.StateVersion == in.StateVersion && s.Generation == in.Generation &&

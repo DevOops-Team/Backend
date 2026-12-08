@@ -82,8 +82,8 @@ func TestHoldRequestRejectsStaleOrChangedProjection(t *testing.T) {
 }
 func TestHoldRetryUsesProjectedRequestAndKeepsKafkaFailureUnconfirmed(t *testing.T) {
 	h, p, k, in := holdFixture()
-	p.request = &model.HoldProjectionRequest{SourceEventID: "original", Actor: "operator", Generation: 2, StateVersion: 3, RecordedAt: 100,
-		ReasonCode: in.ReasonCode, Note: in.Note, Status: model.HoldRequestStatus{ID: in.ID, Action: in.Action, State: "consumed"}}
+	p.request = &model.HoldProjectionRequest{SourceEventID: "original", JobID: "job", Cluster: "eks-a", Action: model.HoldAfterRepair, Handler: "controller", Actor: "operator", Generation: 2, StateVersion: 3, RecordedAt: 100,
+		ReasonCode: in.ReasonCode, Note: in.Note, Status: model.HoldRequestStatus{ID: in.ID, Action: in.Action, Handler: "controller", Outcome: "consumed", State: "consumed"}}
 	result, err := h.Request(context.Background(), "original", "operator", in)
 	if err != nil || result.State != "consumed" || len(k.bodies) != 0 {
 		t.Fatal(result, err)
@@ -130,5 +130,49 @@ func TestPriorHoldRequestDoesNotLockANewerHold(t *testing.T) {
 	result, err := h.Get(context.Background(), "original")
 	if err != nil || result.LatestRequest != nil || len(result.AvailableActions) != 1 {
 		t.Fatal(result, err)
+	}
+}
+
+func TestData023ReceiptContractAndClassifierPublication(t *testing.T) {
+	r := model.HoldProjectionRequest{Action: model.HoldFault, Handler: "classifier", Status: model.HoldRequestStatus{Action: model.HoldFault, Handler: "classifier", State: "completed", ResultCode: "published", Outcome: "new_fault_event"}}
+	if !validHoldProjectionRequest(r) {
+		t.Fatal("classifier publication without optional newEventId rejected")
+	}
+	for _, change := range []func(*model.HoldProjectionRequest){
+		func(r *model.HoldProjectionRequest) { r.Handler = "controller" },
+		func(r *model.HoldProjectionRequest) { r.Status.Handler = "controller" },
+		func(r *model.HoldProjectionRequest) { r.Action = model.HoldInit },
+		func(r *model.HoldProjectionRequest) { r.Status.Outcome = "COMPLETED" },
+		func(r *model.HoldProjectionRequest) { r.Status.Action = model.HoldAfterRepair },
+	} {
+		bad := r
+		change(&bad)
+		if validHoldProjectionRequest(bad) {
+			t.Fatal("mismatched receipt accepted", bad)
+		}
+	}
+	r.Action = model.HoldAfterRepair
+	r.Handler = "controller"
+	r.Status = model.HoldRequestStatus{Action: r.Action, Handler: r.Handler, State: "consumed", Outcome: "consumed"}
+	if !validHoldProjectionRequest(r) {
+		t.Fatal("controller receipt rejected")
+	}
+	r.Status.State = "completed"
+	if validHoldProjectionRequest(r) {
+		t.Fatal("controller receipt called recovery complete")
+	}
+}
+func TestUnsupportedHoldActionsAndChangedStateVersionCannotUnlock(t *testing.T) {
+	h, p, k, in := holdFixture()
+	for _, action := range []string{model.HoldPlacement, model.HoldInit, "unknown"} {
+		in.Action = action
+		if _, err := h.Request(context.Background(), "original", "operator", in); !errors.Is(err, ErrHoldChanged) || len(k.bodies) != 0 {
+			t.Fatal(action, err)
+		}
+	}
+	p.request = &model.HoldProjectionRequest{SourceEventID: "original", JobID: "job", Cluster: "eks-a", StateVersion: p.state.StateVersion - 1, Generation: p.state.Generation, RecordedAt: p.state.RecordedAt, ReasonCode: p.state.ReasonCode, Action: model.HoldAfterRepair, Handler: "controller", Status: model.HoldRequestStatus{ID: "old", Action: model.HoldAfterRepair, Handler: "controller", State: "published"}}
+	result, err := h.Get(context.Background(), "original")
+	if err != nil || result.LatestRequest != nil {
+		t.Fatal("old state version attached", err)
 	}
 }
