@@ -183,7 +183,7 @@ func TestYoloPresetUsesDetectionDefaultsAndRejectsUnsupportedMethods(t *testing.
 	s := NewJobService(Config{Settings: cfg}, Deps{})
 	found := false
 	for _, d := range s.Options().NamedDatasets {
-		if d.Name == "yolo" && d.ID == "yolo26n-visdrone" && d.Version == 2 {
+		if d.Name == "yolo" && d.ID == "yolo26n-visdrone" && d.Version == 3 {
 			found = true
 		}
 	}
@@ -195,7 +195,7 @@ func TestYoloPresetUsesDetectionDefaultsAndRejectsUnsupportedMethods(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st != "ddp" || method != "full" || hp.LearningRate != 0.0001 || hp.Epochs != 20 || hp.WarmupSteps != 0 {
+	if st != "ddp" || method != "full" || hp.LearningRate != 0.01 || hp.Epochs != 100 || hp.BatchSizePerGPU != 8 || hp.WarmupSteps != 2400 {
 		t.Fatalf("wrong detection defaults: %s %s %+v", st, method, hp)
 	}
 	for _, strategy := range []string{"fsdp"} {

@@ -633,12 +633,12 @@ func (s *JobService) validate(spec model.SubmitSpec) (string, string, settings.D
 	var fields []model.FieldError
 	bad := func(field, msg string) { fields = append(fields, model.FieldError{Field: field, Message: msg}) }
 	tr := s.cfg.Settings.Training
-	// GPU-337: detection uses full DDP, and conservative fine-tuning defaults.
+	// GPU-337 · GPU-383: detection uses full DDP and the ultralytics SGD fine-tuning recipe (1280px, ~3 warmup epochs at batch 8).
 	// Check the dataset ID, not the editable display name, so API callers cannot bypass this.
 	if spec.Dataset != nil && spec.Dataset.ID == "yolo26n-visdrone" {
 		tr.DefaultStrategy, tr.DefaultFinetune = "ddp", "full"
-		tr.Defaults.Epochs, tr.Defaults.BatchSizePerGPU = 20, 4
-		tr.Defaults.LearningRate, tr.Defaults.WarmupSteps = 0.0001, 0
+		tr.Defaults.Epochs, tr.Defaults.BatchSizePerGPU = 100, 8
+		tr.Defaults.LearningRate, tr.Defaults.WarmupSteps = 0.01, 2400
 		if spec.Strategy != "" && spec.Strategy != "ddp" {
 			bad("strategy", "YOLO 프리셋은 DDP로 학습합니다")
 		}
