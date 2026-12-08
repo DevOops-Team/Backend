@@ -25,10 +25,15 @@ type holdDB interface {
 }
 
 // Holds uses the recovery inbox. It only writes request metadata; the controller owns recovery state.
+type holdPublisher interface {
+	publish(context.Context, string, string, []byte) error
+	holdPublishingEnabled() bool
+}
+
 type Holds struct {
 	db    holdDB
 	table string
-	kafka *Lifecycle
+	kafka holdPublisher
 	topic string
 }
 
@@ -89,7 +94,7 @@ func (h *Holds) status(item map[string]types.AttributeValue, now time.Time) mode
 	if holdNotCancelled(item["relocation_cancelled"]) && s.State == "HOLD" && stringOf(item["reason"]) != "" &&
 		s.Generation > 0 && s.RecordedAt > 0 && s.JobID != "" && s.Cluster != "" {
 		action := holdAction(s.ReasonCode)
-		if action == model.HoldAfterRepair || (action != "" && h.topic != "" && h.kafka != nil && h.kafka.client != nil) {
+		if action == model.HoldAfterRepair || (action != "" && h.topic != "" && h.kafka != nil && h.kafka.holdPublishingEnabled()) {
 			s.AvailableActions = append(s.AvailableActions, action)
 		}
 	}
@@ -99,6 +104,12 @@ func (h *Holds) status(item map[string]types.AttributeValue, now time.Time) mode
 		s.LatestRequest = requestStatus(approval, model.HoldAfterRepair, stringOf(item["hold_recheck_consumed"]), now)
 	} else if stringOf(evidence["id"]) != "" {
 		s.LatestRequest = requestStatus(evidence, stringOf(evidence["action"]), "", now)
+	}
+	if s.LatestRequest != nil && s.LatestRequest.Retryable {
+		s.LatestRequest.Retryable = s.State == "HOLD" && holdNotCancelled(item["relocation_cancelled"]) &&
+			stringOf(evidence["reason"]) == stringOf(item["reason"]) &&
+			numberOf(evidence["hold_recorded_at"]) == s.RecordedAt &&
+			numberOf(evidence["generation"]) == s.Generation
 	}
 	return s
 }
@@ -129,12 +140,17 @@ func requestStatus(req map[string]types.AttributeValue, action, consumed string,
 	switch {
 	case consumed != "" && id == consumed:
 		status = "consumed"
+	case validResultCode(stringOf(holdMap(req["result"])["result_code"])):
+		status = "completed"
 	case int64(numberOf(req["expires_at"])) <= now.Unix():
 		status = "expired"
 	case numberOf(req["published_at"]) > 0:
 		status = "published"
 	}
-	return &model.HoldRequestStatus{ID: id, Action: action, State: status}
+	feedback := holdMap(req["result"])
+	return &model.HoldRequestStatus{ID: id, Action: action, State: status,
+		ResultCode: stringOf(feedback["result_code"]), NewEventID: stringOf(feedback["new_event_id"]),
+		ResultAt: stringOf(feedback["result_at"]), Retryable: status == "completed" && evidenceCanRetry(req)}
 }
 
 func (h *Holds) Request(ctx context.Context, id, actor string, in model.HoldRequest) (*model.HoldRequestStatus, error) {
@@ -167,7 +183,9 @@ func (h *Holds) Request(ctx context.Context, id, actor string, in model.HoldRequ
 		}
 		return h.publish(ctx, s, old, now)
 	}
-	if !validHoldRequest(s, in) || (stringOf(old["id"]) != consumed && int64(numberOf(old["expires_at"])) > now.Unix()) {
+	retryAllowed := !approval && s.LatestRequest != nil && s.LatestRequest.ID == stringOf(old["id"]) && s.LatestRequest.Retryable
+	terminalBlocked := !approval && validResultCode(stringOf(holdMap(old["result"])["result_code"])) && !evidenceCanRetry(old)
+	if !validHoldRequest(s, in) || terminalBlocked || (stringOf(old["id"]) != consumed && int64(numberOf(old["expires_at"])) > now.Unix() && !retryAllowed) {
 		return nil, ErrHoldChanged
 	}
 	req := map[string]types.AttributeValue{

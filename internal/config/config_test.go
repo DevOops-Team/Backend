@@ -78,3 +78,26 @@ func TestLoadRejectsABadTimelinePoll(t *testing.T) {
 		}
 	}
 }
+
+func TestHoldResultConsumerDefaultsAndTopicIsolation(t *testing.T) {
+	vars := map[string]string{"S3_BUCKET": "b", "HOLD_RECOVERY_TABLE": "inbox", "HOLD_OPERATOR_TOKEN": "12345678901234567890123456789012",
+		"HOLD_OPERATOR_ACTOR": "operator", "KAFKA_BOOTSTRAP": "broker:9092", "HOLD_EVIDENCE_REQUEST_TOPIC": "recovery.evidence.request"}
+	cfg, err := Load(env(vars))
+	if err != nil || cfg.HoldEvidenceResultTopic != "recovery.evidence.result" || cfg.HoldEvidenceResultGroup != "backend-hold-evidence-inbox" {
+		t.Fatalf("%+v %v", cfg, err)
+	}
+	vars["HOLD_EVIDENCE_RESULT_GROUP"] = "production"
+	cfg, err = Load(env(vars))
+	if err != nil || cfg.HoldEvidenceResultGroup != "production" {
+		t.Fatal(cfg, err)
+	}
+	for _, topic := range []string{"recovery.evidence.request", "job.lifecycle"} {
+		vars["HOLD_EVIDENCE_RESULT_TOPIC"] = topic
+		if _, err := Load(env(vars)); err == nil {
+			t.Fatal("overlapping topic accepted", topic)
+		}
+	}
+	if _, err := Load(env(map[string]string{"S3_BUCKET": "b", "HOLD_EVIDENCE_RESULT_TOPIC": "recovery.evidence.result"})); err == nil {
+		t.Fatal("result-only consumer accepted")
+	}
+}
