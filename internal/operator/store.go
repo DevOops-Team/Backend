@@ -1,0 +1,132 @@
+// Package operator owns operator accounts and opaque, revocable PostgreSQL sessions.
+package operator
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	_ "embed"
+	"encoding/hex"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/crypto/bcrypt"
+)
+
+//go:embed schema.sql
+var Schema string
+
+var ErrCredentials = errors.New("invalid operator credentials")
+
+type Store interface {
+	Login(context.Context, string, string) (string, error)
+	Resolve(context.Context, string) (string, error)
+	Revoke(context.Context, string) error
+}
+
+type Postgres struct{ pool *pgxpool.Pool }
+
+func Open(ctx context.Context, dsn string) (*Postgres, error) {
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+	cfg.MaxConns = 3
+	cfg.ConnConfig.ConnectTimeout = 3 * time.Second
+	cfg.ConnConfig.RuntimeParams["application_name"] = "backend-operator-auth"
+	p, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	return &Postgres{pool: p}, nil
+}
+func (p *Postgres) Close() { p.pool.Close() }
+
+func tokenHash(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+func randomToken() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+// Increment before password verification, atomically across replicas. Even correct
+// passwords cannot bypass a current account lock. Unknown users take bcrypt time too.
+func (p *Postgres) Login(ctx context.Context, username, password string) (string, error) {
+	var hash string
+	var version int64
+	err := p.pool.QueryRow(ctx, `UPDATE service_auth.users SET failed_attempts = CASE WHEN locked_until <= now() THEN 1 ELSE failed_attempts+1 END,
+ locked_until = CASE WHEN locked_until <= now() THEN NULL WHEN failed_attempts >= 4 THEN now()+interval '5 minutes' ELSE locked_until END
+ WHERE username=$1 AND NOT disabled AND (locked_until IS NULL OR locked_until<=now())
+ RETURNING password_hash,version`, username).Scan(&hash, &version)
+	if errors.Is(err, pgx.ErrNoRows) {
+		_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(password))
+		return "", ErrCredentials
+	}
+	if err != nil {
+		return "", err
+	}
+	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
+		return "", ErrCredentials
+	}
+	token, err := randomToken()
+	if err != nil {
+		return "", err
+	}
+	// A concurrent password change, account disable or lock must fail closed.
+	tag, err := p.pool.Exec(ctx, `INSERT INTO service_auth.sessions(token_hash,username,user_version,expires_at)
+ SELECT $1,username,version,now()+interval '8 hours' FROM service_auth.users
+ WHERE username=$2 AND version=$3 AND NOT disabled AND (locked_until IS NULL OR locked_until<=now())`, tokenHash(token), username, version)
+	if err != nil {
+		return "", err
+	}
+	if tag.RowsAffected() != 1 {
+		return "", ErrCredentials
+	}
+	// Do not reset a lock another login created in the meantime.
+	_, err = p.pool.Exec(ctx, `UPDATE service_auth.users SET failed_attempts=0 WHERE username=$1 AND version=$2 AND locked_until IS NULL`, username, version)
+	if err != nil {
+		return "", err
+	}
+	return token, nil
+}
+
+var dummyHash = func() []byte {
+	h, err := bcrypt.GenerateFromPassword([]byte("unused-dummy-password"), 12)
+	if err != nil {
+		panic(err)
+	}
+	return h
+}()
+
+func (p *Postgres) Resolve(ctx context.Context, token string) (string, error) {
+	var user string
+	err := p.pool.QueryRow(ctx, `SELECT u.username FROM service_auth.sessions s JOIN service_auth.users u USING(username)
+ WHERE s.token_hash=$1 AND s.expires_at>now() AND s.user_version=u.version AND NOT u.disabled AND u.role='operator'`, tokenHash(token)).Scan(&user)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrCredentials
+	}
+	return user, err
+}
+func (p *Postgres) Revoke(ctx context.Context, token string) error {
+	_, err := p.pool.Exec(ctx, `DELETE FROM service_auth.sessions WHERE token_hash=$1`, tokenHash(token))
+	return err
+}
+
+// Provision runs only from the administrative CLI, never the HTTP server.
+func (p *Postgres) Provision(ctx context.Context, username, password string) error {
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), 12)
+	if err != nil {
+		return err
+	}
+	_, err = p.pool.Exec(ctx, `INSERT INTO service_auth.users(username,password_hash,role) VALUES($1,$2,'operator')
+ ON CONFLICT(username) DO UPDATE SET password_hash=EXCLUDED.password_hash,disabled=false,failed_attempts=0,locked_until=NULL,version=service_auth.users.version+1`, username, string(hash))
+	return err
+}
+func (p *Postgres) Migrate(ctx context.Context) error { _, err := p.pool.Exec(ctx, Schema); return err }
