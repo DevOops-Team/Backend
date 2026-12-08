@@ -45,7 +45,7 @@ paths:
                 username: { type: string, maxLength: 64 }
                 password: { type: string, format: password, maxLength: 72 }
       operationId: operatorLogin
-      summary: Log in as an operator using PostgreSQL credentials
+      summary: Log in as a user or operator using PostgreSQL credentials
       responses:
         '200':
           description: Secure HttpOnly session cookie issued
@@ -60,12 +60,27 @@ paths:
       tags: [admin]
       security: [{ OperatorSession: [] }]
       operationId: operatorSession
-      summary: Validate the current operator session
+      summary: Validate the current user or operator session
       responses:
         '200':
-          description: Current operator username and role
+          description: Current username and server-verified role (user or operator)
         '401':
           description: Missing or expired session
+  /api/auth/operator-session:
+    get:
+      tags: [admin]
+      security: [{ OperatorSession: [] }]
+      operationId: verifyOperatorSession
+      summary: Require the operator role for the admin page gateway
+      responses:
+        '200':
+          description: Current operator identity
+        '401':
+          description: Missing or expired session
+        '403':
+          description: Authenticated regular user lacks operator role
+        '503':
+          description: Authentication unavailable
   /api/auth/logout:
     post:
       tags: [admin]
@@ -1277,4 +1292,5 @@ components:
               name: { type: string }
               size: { type: integer, format: int64 }
               sha256: { type: string }
+
 

@@ -57,6 +57,7 @@ func NewRouterWithOperator(jobs JobService, allowedOrigin string, holds HoldCont
 
 	r.POST("/api/auth/login", auth.Login)
 	r.GET("/api/auth/session", auth.Session)
+	r.GET("/api/auth/operator-session", auth.OperatorSession)
 	r.POST("/api/auth/logout", auth.Logout)
 	h := &jobHandler{jobs: jobs}
 	r.GET("/healthz", healthz)

@@ -14,6 +14,7 @@ import (
 type memoryStore struct {
 	token       string
 	unavailable bool
+	role        string
 }
 
 func (s *memoryStore) Login(_ context.Context, u, p string) (string, error) {
@@ -23,14 +24,18 @@ func (s *memoryStore) Login(_ context.Context, u, p string) (string, error) {
 	s.token = strings.Repeat("a", 64)
 	return s.token, nil
 }
-func (s *memoryStore) Resolve(_ context.Context, token string) (string, error) {
+func (s *memoryStore) Resolve(_ context.Context, token string) (Identity, error) {
 	if s.unavailable {
-		return "", errors.New("db down")
+		return Identity{}, errors.New("db down")
 	}
 	if token == s.token && s.token != "" {
-		return "admin", nil
+		role := s.role
+		if role == "" {
+			role = "operator"
+		}
+		return Identity{Username: "admin", Role: role}, nil
 	}
-	return "", ErrCredentials
+	return Identity{}, ErrCredentials
 }
 func (s *memoryStore) Revoke(_ context.Context, token string) error {
 	if token == s.token {
@@ -91,5 +96,48 @@ func TestLoginCookieAuthorizationLogoutAndOrigin(t *testing.T) {
 	}
 	if call("GET", "/api/auth/session", "", "", cookie).Code != 401 {
 		t.Fatal("revoked session accepted")
+	}
+}
+
+func TestRegularUserSessionCannotEscalateToAdmin(t *testing.T) {
+	store := &memoryStore{role: "user"}
+	a := Auth{Store: store, Origin: "https://devoops.site", Secure: true}
+	r := gin.New()
+	r.Use(a.Guard)
+	r.POST("/api/auth/login", a.Login)
+	r.GET("/api/auth/session", a.Session)
+	r.GET("/api/auth/operator-session", a.OperatorSession)
+	r.GET("/api/admin/private", func(c *gin.Context) { c.Status(204) })
+	r.POST("/api/admin/change", func(c *gin.Context) { c.Status(204) })
+	req := httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(`{"username":"admin","password":"test-password","role":"operator"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", a.Origin)
+	login := httptest.NewRecorder()
+	r.ServeHTTP(login, req)
+	if login.Code != 200 || !strings.Contains(login.Body.String(), `"role":"user"`) {
+		t.Fatal(login.Code, login.Body.String())
+	}
+	cookie := login.Result().Cookies()[0]
+	for _, tc := range []struct {
+		method, path string
+		want         int
+	}{{"GET", "/api/auth/session", 200}, {"GET", "/api/auth/operator-session", 403}, {"GET", "/api/admin/private", 403}, {"POST", "/api/admin/change", 403}} {
+		req = httptest.NewRequest(tc.method, tc.path, nil)
+		req.AddCookie(cookie)
+		req.Header.Set("Origin", a.Origin)
+		req.Header.Set("X-Hold-Operator", "admin")
+		out := httptest.NewRecorder()
+		r.ServeHTTP(out, req)
+		if out.Code != tc.want {
+			t.Fatalf("%s: %d %s", tc.path, out.Code, out.Body.String())
+		}
+	}
+	store.role = "unknown"
+	req = httptest.NewRequest("GET", "/api/auth/session", nil)
+	req.AddCookie(cookie)
+	out := httptest.NewRecorder()
+	r.ServeHTTP(out, req)
+	if out.Code != 503 {
+		t.Fatal("unknown role accepted", out.Code)
 	}
 }
