@@ -25,7 +25,9 @@ func TestAdminGPUHTTPResponseAndUnavailableKubernetes(t *testing.T) {
 		status int
 	}{{nil, 200}, {&service.Error{Kind: service.KindUpstream, Msg: "GPU inventory unavailable"}, 502}} {
 		rec := httptest.NewRecorder()
-		NewRouter(gpuService{err: tc.err}, "").ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/admin/gpus", nil))
+		req := httptest.NewRequest(http.MethodGet, "/api/admin/gpus", nil)
+		authorize(req)
+		NewRouterWithOperator(gpuService{err: tc.err}, "", HoldControl{}, testOperator()).ServeHTTP(rec, req)
 		if rec.Code != tc.status {
 			t.Fatalf("%d %s", rec.Code, rec.Body.String())
 		}

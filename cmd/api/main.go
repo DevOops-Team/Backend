@@ -30,6 +30,7 @@ import (
 	"github.com/DevOops-Team/Backend/internal/config"
 	"github.com/DevOops-Team/Backend/internal/handler"
 	"github.com/DevOops-Team/Backend/internal/model"
+	"github.com/DevOops-Team/Backend/internal/operator"
 	"github.com/DevOops-Team/Backend/internal/repository"
 	"github.com/DevOops-Team/Backend/internal/service"
 	"github.com/DevOops-Team/Backend/internal/service/timeline"
@@ -110,10 +111,26 @@ func run() error {
 			Token: cfg.HoldOperatorToken, Actor: cfg.HoldOperatorActor}
 	}
 
+	auth := operator.Auth{Origin: cfg.AllowedOrigin, Secure: true}
+	if dsn := os.Getenv("OPERATOR_DATABASE_URL"); dsn != "" {
+		authDB, err := operator.Open(ctx, dsn)
+		if err != nil {
+			return err
+		}
+		defer authDB.Close()
+		auth.Store = authDB
+	}
+	// Insecure cookies are permitted only for explicitly configured loopback development.
+	if os.Getenv("OPERATOR_COOKIE_INSECURE") == "true" {
+		if cfg.AllowedOrigin != "http://localhost:5173" && cfg.AllowedOrigin != "http://127.0.0.1:5173" {
+			return errors.New("insecure operator cookies require a loopback development origin")
+		}
+		auth.Secure = false
+	}
 	gin.SetMode(gin.ReleaseMode)
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           handler.NewRouterWithHolds(jobs, cfg.AllowedOrigin, holds),
+		Handler:           handler.NewRouterWithOperator(jobs, cfg.AllowedOrigin, holds, auth),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

@@ -32,7 +32,7 @@ func TestHoldRoutesRequireOperatorAndUseServerIdentity(t *testing.T) {
 	const token = "test-operator-key-with-enough-bytes"
 	const body = `{"stateVersion":1,"requestId":"0132e2d2-bb81-4222-8f8a-9a4060904c5d","action":"recheck_placement","generation":2,"reasonCode":"old_placement_pending","holdRecordedAt":100,"actor":"spoofed"}`
 	s := &holdTestService{}
-	r := NewRouterWithHolds(nil, "", HoldControl{Service: s, Actor: "operator", Token: token})
+	r := NewRouterWithOperator(nil, "", HoldControl{Service: s, Actor: "operator", Token: token}, testOperator())
 	for _, tc := range []struct {
 		auth string
 		want int
@@ -40,13 +40,17 @@ func TestHoldRoutesRequireOperatorAndUseServerIdentity(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/api/admin/holds/original/requests", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", tc.auth)
+		if tc.want == 202 {
+			authorize(req)
+		}
+		req.Header.Set("X-Hold-Operator", "spoofed")
 		out := httptest.NewRecorder()
 		r.ServeHTTP(out, req)
 		if out.Code != tc.want {
 			t.Fatalf("status = %d, want %d: %s", out.Code, tc.want, out.Body.String())
 		}
 	}
-	if s.calls != 1 || s.actor != "operator" || s.input.Action != model.HoldPlacement {
+	if s.calls != 1 || s.actor != "admin" || s.input.Action != model.HoldPlacement {
 		t.Fatalf("unexpected service invocation: %+v", s)
 	}
 	if got := get(NewRouter(nil, ""), "/api/admin/holds/original").Code; got != http.StatusServiceUnavailable {

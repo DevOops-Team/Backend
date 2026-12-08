@@ -31,10 +31,56 @@ tags:
     description: 상태 확인
 
 paths:
+  /api/auth/login:
+    post:
+      tags: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string, maxLength: 64 }
+                password: { type: string, format: password, maxLength: 72 }
+      operationId: operatorLogin
+      summary: Log in as an operator using PostgreSQL credentials
+      responses:
+        '200':
+          description: Secure HttpOnly session cookie issued
+        '401':
+          description: Invalid or temporarily locked credentials
+        '403':
+          description: Origin rejected
+        '503':
+          description: Authentication unavailable
+  /api/auth/session:
+    get:
+      tags: [admin]
+      security: [{ OperatorSession: [] }]
+      operationId: operatorSession
+      summary: Validate the current operator session
+      responses:
+        '200':
+          description: Current operator username and role
+        '401':
+          description: Missing or expired session
+  /api/auth/logout:
+    post:
+      tags: [admin]
+      security: [{ OperatorSession: [] }]
+      operationId: operatorLogout
+      summary: Revoke the current operator session
+      responses:
+        '204':
+          description: Session revoked and cookie cleared
+
   /api/admin/gpus:
     get:
       tags: [admin]
       summary: 외부 EKS GPU 노드별 등록·컨테이너 요청량과 센서 현황
+      security: [{ OperatorSession: [] }]
       operationId: getAdminGPUOverview
       description: |
         기존 Mimir의 EKS kube-state-metrics 및 DCGM만 HTTP GET으로 조회한다. 관리 클러스터 Node/Pod나 EKS 변경 API를 호출하지 않는다.
@@ -509,6 +555,7 @@ paths:
   /api/admin/incidents:
     get:
       tags: [admin]
+      security: [{ OperatorSession: [] }]
       operationId: getAdminIncidents
       summary: 전체 장애·복구 사건 및 작업별 실행 흐름
       description: 작업 미연결 사건도 포함한다. includeLifecycle=true는 jobId 또는 recoveryId가 필요하며 동일 작업의 전체 세대를 세대 번호와 함께 반환한다. 서로 다른 작업을 노드·시간만으로 연결하지 않는다. DB 미설정·마이그레이션 누락은 오류다.
@@ -540,7 +587,7 @@ paths:
       tags: [admin]
       operationId: getAdminHold
       summary: PostgreSQL에 반영된 복구 상태와 허용 조치 조회
-      security: [{ HoldOperatorBearer: [] }]
+      security: [{ OperatorSession: [] }]
       parameters:
         - name: eventId
           in: path
@@ -561,7 +608,7 @@ paths:
       tags: [admin]
       operationId: requestAdminHoldRecheck
       summary: 복구 재검토 또는 증거 재조회 요청
-      security: [{ HoldOperatorBearer: [] }]
+      security: [{ OperatorSession: [] }]
       parameters:
         - name: eventId
           in: path
@@ -596,9 +643,10 @@ paths:
 
 components:
   securitySchemes:
-    HoldOperatorBearer:
-      type: http
-      scheme: bearer
+    OperatorSession:
+      type: apiKey
+      in: cookie
+      name: devoops_operator
   parameters:
     IncidentCursor:
       name: cursor
@@ -1227,3 +1275,4 @@ components:
               name: { type: string }
               size: { type: integer, format: int64 }
               sha256: { type: string }
+

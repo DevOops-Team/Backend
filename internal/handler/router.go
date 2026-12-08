@@ -4,6 +4,7 @@ package handler
 
 import (
 	"context"
+	"github.com/DevOops-Team/Backend/internal/operator"
 
 	"github.com/gin-gonic/gin"
 
@@ -44,12 +45,19 @@ func NewRouter(jobs JobService, allowedOrigin string) *gin.Engine {
 }
 
 func NewRouterWithHolds(jobs JobService, allowedOrigin string, holds HoldControl) *gin.Engine {
+	return NewRouterWithOperator(jobs, allowedOrigin, holds, operator.Auth{Origin: allowedOrigin, Secure: true})
+}
+
+func NewRouterWithOperator(jobs JobService, allowedOrigin string, holds HoldControl, auth operator.Auth) *gin.Engine {
 	r := gin.New()
-	r.Use(middleware.Logger(), gin.Recovery(), middleware.CORS(allowedOrigin))
+	r.Use(middleware.Logger(), gin.Recovery(), middleware.CORS(allowedOrigin), auth.Guard)
 	if err := r.SetTrustedProxies(nil); err != nil { // no proxy in front; ignore X-Forwarded-For
 		panic(err)
 	}
 
+	r.POST("/api/auth/login", auth.Login)
+	r.GET("/api/auth/session", auth.Session)
+	r.POST("/api/auth/logout", auth.Logout)
 	h := &jobHandler{jobs: jobs}
 	r.GET("/healthz", healthz)
 	r.GET("/api/training/options", h.options)

@@ -47,7 +47,17 @@ jobs:
     if: github.event_name != 'push'      # main push는 develop → main PR에서 검사한 트리 (GPU-282)
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      operator-db:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: operator-ci-test-only
+          POSTGRES_DB: operator_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     env:
+      OPERATOR_TEST_DATABASE_URL: postgres://postgres:operator-ci-test-only@localhost:5432/operator_test?sslmode=disable
       REDOCLY_CLI: 2.11.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -220,3 +230,4 @@ jobs:
       gitops-repo: ${{ vars.GITOPS_REPO }}
     secrets:
       DEPLOY_APP_PRIVATE_KEY: ${{ secrets.DEPLOY_APP_PRIVATE_KEY }}     # 이름으로 넘김 — 값은 Environment gitops-deploy
+
