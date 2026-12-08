@@ -1,4 +1,4 @@
-// Package operator owns operator accounts and opaque, revocable PostgreSQL sessions.
+// Package operator owns user/operator accounts and opaque, revocable PostgreSQL sessions.
 package operator
 
 import (
@@ -23,9 +23,18 @@ var initialAccount string
 
 var ErrCredentials = errors.New("invalid operator credentials")
 
+type Identity struct {
+	Username string `json:"username"`
+	Role     string `json:"role"`
+}
+
+func (u Identity) Valid() bool {
+	return usernamePattern.MatchString(u.Username) && (u.Role == "user" || u.Role == "operator")
+}
+
 type Store interface {
 	Login(context.Context, string, string) (string, error)
-	Resolve(context.Context, string) (string, error)
+	Resolve(context.Context, string) (Identity, error)
 	Revoke(context.Context, string) error
 }
 
@@ -108,12 +117,12 @@ var dummyHash = func() []byte {
 	return h
 }()
 
-func (p *Postgres) Resolve(ctx context.Context, token string) (string, error) {
-	var user string
-	err := p.pool.QueryRow(ctx, `SELECT u.username FROM service_auth.sessions s JOIN service_auth.users u USING(username)
- WHERE s.token_hash=$1 AND s.expires_at>now() AND s.user_version=u.version AND NOT u.disabled AND u.role='operator'`, tokenHash(token)).Scan(&user)
+func (p *Postgres) Resolve(ctx context.Context, token string) (Identity, error) {
+	var user Identity
+	err := p.pool.QueryRow(ctx, `SELECT u.username,u.role FROM service_auth.sessions s JOIN service_auth.users u USING(username)
+ WHERE s.token_hash=$1 AND s.expires_at>now() AND s.user_version=u.version AND NOT u.disabled AND u.role IN ('user','operator')`, tokenHash(token)).Scan(&user.Username, &user.Role)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", ErrCredentials
+		return Identity{}, ErrCredentials
 	}
 	return user, err
 }
@@ -124,12 +133,19 @@ func (p *Postgres) Revoke(ctx context.Context, token string) error {
 
 // Provision runs only from the administrative CLI, never the HTTP server.
 func (p *Postgres) Provision(ctx context.Context, username, password string) error {
+	return p.ProvisionRole(ctx, username, password, "operator")
+}
+
+func (p *Postgres) ProvisionRole(ctx context.Context, username, password, role string) error {
+	if !(Identity{Username: username, Role: role}).Valid() || len(password) < 8 || len(password) > 72 {
+		return errors.New("invalid account or role")
+	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), 12)
 	if err != nil {
 		return err
 	}
-	_, err = p.pool.Exec(ctx, `INSERT INTO service_auth.users(username,password_hash,role) VALUES($1,$2,'operator')
- ON CONFLICT(username) DO UPDATE SET password_hash=EXCLUDED.password_hash,disabled=false,failed_attempts=0,locked_until=NULL,version=service_auth.users.version+1`, username, string(hash))
+	_, err = p.pool.Exec(ctx, `INSERT INTO service_auth.users(username,password_hash,role) VALUES($1,$2,$3)
+ ON CONFLICT(username) DO UPDATE SET password_hash=EXCLUDED.password_hash,role=EXCLUDED.role,disabled=false,failed_attempts=0,locked_until=NULL,version=service_auth.users.version+1`, username, string(hash), role)
 	return err
 }
 func (p *Postgres) Migrate(ctx context.Context) error { _, err := p.pool.Exec(ctx, Schema); return err }

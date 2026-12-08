@@ -37,6 +37,8 @@ type HoldRequest struct {
 }
 
 type HoldRequestStatus struct {
+	Handler    string `json:"handler"`
+	Outcome    string `json:"outcome,omitempty"`
 	ResultCode string `json:"resultCode,omitempty"`
 	NewEventID string `json:"newEventId,omitempty"`
 	ResultAt   string `json:"resultAt,omitempty"`
@@ -48,6 +50,8 @@ type HoldRequestStatus struct {
 }
 
 type HoldProjectionRequest struct {
+	Action        string            `json:"action"`
+	Handler       string            `json:"handler"`
 	SourceEventID string            `json:"sourceEventId"`
 	JobID         string            `json:"jobId"`
 	Cluster       string            `json:"cluster"`
@@ -59,4 +63,16 @@ type HoldProjectionRequest struct {
 	Note          string            `json:"note"`
 	ExpiresAt     int64             `json:"expiresAt"`
 	Status        HoldRequestStatus `json:"status"`
+}
+
+// HoldHandler is the Data 023 action/handler contract. Unknown actions have no handler.
+func HoldHandler(action string) string {
+	switch action {
+	case HoldAfterRepair:
+		return "controller"
+	case HoldFault:
+		return "classifier"
+	default:
+		return ""
+	}
 }

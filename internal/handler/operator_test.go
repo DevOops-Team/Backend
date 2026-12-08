@@ -15,11 +15,11 @@ type operatorTestStore struct{}
 func (operatorTestStore) Login(context.Context, string, string) (string, error) {
 	return strings.Repeat("a", 64), nil
 }
-func (operatorTestStore) Resolve(_ context.Context, token string) (string, error) {
+func (operatorTestStore) Resolve(_ context.Context, token string) (operator.Identity, error) {
 	if token == strings.Repeat("a", 64) {
-		return "admin", nil
+		return operator.Identity{Username: "admin", Role: "operator"}, nil
 	}
-	return "", operator.ErrCredentials
+	return operator.Identity{}, operator.ErrCredentials
 }
 func (operatorTestStore) Revoke(context.Context, string) error { return nil }
 func testOperator() operator.Auth {

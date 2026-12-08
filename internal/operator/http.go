@@ -13,6 +13,7 @@ import (
 
 const CookieName = "devoops_operator"
 const IdentityKey = "operator.username"
+const RoleKey = "auth.role"
 
 var usernamePattern = regexp.MustCompile(`^[A-Za-z0-9_.@-]{1,64}$`)
 
@@ -52,15 +53,20 @@ func (a Auth) identify(c *gin.Context) bool {
 		c.AbortWithStatusJSON(401, gin.H{"code": "OPERATOR_AUTH_REQUIRED", "error": "operator login required"})
 		return false
 	}
-	if err != nil || !usernamePattern.MatchString(user) {
+	if err != nil || !user.Valid() {
 		a.unavailable(c)
 		return false
 	}
-	c.Set(IdentityKey, user)
+	c.Set(IdentityKey, user.Username)
+	c.Set(RoleKey, user.Role)
 	return true
 }
 func (a Auth) Protect(c *gin.Context) {
 	if !a.identify(c) {
+		return
+	}
+	if c.GetString(RoleKey) != "operator" {
+		c.AbortWithStatusJSON(403, gin.H{"code": "OPERATOR_REQUIRED", "error": "operator role required"})
 		return
 	}
 	if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead && !a.origin(c) {
@@ -107,13 +113,31 @@ func (a Auth) Login(c *gin.Context) {
 			return
 		}
 	}
+	identity, err := a.Store.Resolve(ctx, token)
+	if err != nil || !identity.Valid() {
+		_ = a.Store.Revoke(ctx, token)
+		a.unavailable(c)
+		return
+	}
 	a.cookie(c, token, 8*60*60)
-	c.JSON(200, gin.H{"username": input.Username, "role": "operator"})
+	c.JSON(200, identity)
 }
 func (a Auth) Session(c *gin.Context) {
 	if a.identify(c) {
-		c.JSON(200, gin.H{"username": c.GetString(IdentityKey), "role": "operator"})
+		c.JSON(200, gin.H{"username": c.GetString(IdentityKey), "role": c.GetString(RoleKey)})
 	}
+}
+
+// OperatorSession is used by nginx for /admin; a regular session is insufficient.
+func (a Auth) OperatorSession(c *gin.Context) {
+	if !a.identify(c) {
+		return
+	}
+	if c.GetString(RoleKey) != "operator" {
+		c.AbortWithStatusJSON(403, gin.H{"code": "OPERATOR_REQUIRED"})
+		return
+	}
+	c.JSON(200, gin.H{"username": c.GetString(IdentityKey), "role": "operator"})
 }
 func (a Auth) Logout(c *gin.Context) {
 	a.noStore(c)
