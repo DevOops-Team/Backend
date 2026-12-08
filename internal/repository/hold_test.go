@@ -124,9 +124,11 @@ func TestHoldSigningMatchesControllerVector(t *testing.T) {
 }
 
 func TestPriorHoldRequestDoesNotLockANewerHold(t *testing.T) {
- h,p,_,_:=holdFixture()
- p.request=&model.HoldProjectionRequest{SourceEventID:"original",Generation:1,RecordedAt:99,ReasonCode:"config_mismatch",
- Status:model.HoldRequestStatus{ID:"old-request",Action:model.HoldAfterRepair,State:"published"},ExpiresAt:time.Now().Add(time.Minute).Unix()}
- result,err:=h.Get(context.Background(),"original")
- if err!=nil||result.LatestRequest!=nil||len(result.AvailableActions)!=1{t.Fatal(result,err)}
+	h, p, _, _ := holdFixture()
+	p.request = &model.HoldProjectionRequest{SourceEventID: "original", Generation: 1, RecordedAt: 99, ReasonCode: "config_mismatch",
+		Status: model.HoldRequestStatus{ID: "old-request", Action: model.HoldAfterRepair, State: "published"}, ExpiresAt: time.Now().Add(time.Minute).Unix()}
+	result, err := h.Get(context.Background(), "original")
+	if err != nil || result.LatestRequest != nil || len(result.AvailableActions) != 1 {
+		t.Fatal(result, err)
+	}
 }
