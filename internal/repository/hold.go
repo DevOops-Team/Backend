@@ -53,7 +53,7 @@ func (h *Holds) Get(ctx context.Context, id string) (model.HoldStatus, error) {
 	if err != nil {
 		return s, err
 	}
-	if latest != nil {
+	if latest != nil && latest.RecordedAt == s.RecordedAt && latest.Generation == s.Generation && latest.ReasonCode == s.ReasonCode {
 		copy := latest.Status
 		if copy.State != "consumed" && copy.State != "completed" && copy.State != "rejected" && latest.ExpiresAt <= time.Now().Unix() {
 			copy.State = "expired"
