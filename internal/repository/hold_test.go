@@ -137,3 +137,62 @@ func TestHoldStatusDoesNotOfferActionFromOldDiagnostic(t *testing.T) {
 		t.Fatalf("stale diagnostic used as current state: %+v", s)
 	}
 }
+
+func TestStragglerCapacityRecheckUsesOriginalApprovalInbox(t *testing.T) {
+	for _, code := range []string{"straggler_capacity_insufficient", "straggler_capacity_unknown"} {
+		t.Run(code, func(t *testing.T) {
+			ss := func(s string) types.AttributeValue { return &types.AttributeValueMemberS{Value: s} }
+			db := &holdTestDB{item: map[string]types.AttributeValue{
+				"event": &types.AttributeValueMemberM{Value: map[string]types.AttributeValue{
+					"event_id": ss("original"), "job_id": ss("abc123"), "generation": holdNumber(2), "cluster": ss("eks-a"),
+				}},
+				"state": ss("HOLD"), "reason": ss(code), "hold_reason_code": ss(code),
+				"hold_diagnostic": &types.AttributeValueMemberM{Value: map[string]types.AttributeValue{
+					"stage": ss("RECEIVED"), "reason_code": ss(code), "recorded_at": holdNumber(100),
+				}},
+			}}
+			h := &Holds{db: db, table: "recovery"}
+			in := model.HoldRequest{ID: "operator-recheck", Action: model.HoldAfterRepair, Generation: 2, RecordedAt: 100, ReasonCode: code, Note: "capacity verified; same execution still slow"}
+			result, err := h.Request(context.Background(), "original", "operator", in)
+			if err != nil || result.State != "accepted" {
+				t.Fatalf("recheck = %+v, %v", result, err)
+			}
+			if db.update.ExpressionAttributeNames["#request"] != "hold_recheck_request" ||
+				aws.ToString(db.update.UpdateExpression) != "SET #request = :request, hold_poll_next_at = :zero" {
+				t.Fatalf("must only persist an approval and wake HOLD polling: %+v", db.update)
+			}
+			req := holdMap(db.update.ExpressionAttributeValues[":request"])
+			if stringOf(req["reason"]) != code || stringOf(req["actor"]) != "operator" || stringOf(req["note"]) != in.Note {
+				t.Fatal("operator attestation must retain the original HOLD reason and execution")
+			}
+			db.item["hold_recheck_request"] = &types.AttributeValueMemberM{Value: req}
+			db.update = nil
+			if _, err := h.Request(context.Background(), "original", "operator", in); err != nil || db.update != nil {
+				t.Fatalf("same request must not write again: %v", err)
+			}
+			in.ID = "another"
+			if _, err := h.Request(context.Background(), "original", "operator", in); !errors.Is(err, ErrHoldChanged) {
+				t.Fatalf("an unconsumed request must block duplicates: %v", err)
+			}
+			delete(db.item, "hold_recheck_request")
+			for _, mutation := range []func(){
+				func() { db.item["relocation_request"] = ss("already-started-rr") },
+				func() { delete(db.item, "relocation_request"); db.item["relocation_cancelled"] = ss("cancelled") },
+				func() { delete(db.item, "relocation_cancelled"); db.item["state"] = ss("RECOVERED") },
+			} {
+				mutation()
+				if _, err := h.Request(context.Background(), "original", "operator", in); !errors.Is(err, ErrHoldChanged) {
+					t.Fatalf("started, cancelled or completed recovery must reject rechecks: %v", err)
+				}
+			}
+			db.item["state"] = ss("HOLD")
+			in.Generation++
+			if _, err := h.Request(context.Background(), "original", "operator", in); !errors.Is(err, ErrHoldChanged) {
+				t.Fatalf("wrong generation must be rejected: %v", err)
+			}
+		})
+	}
+	if holdAction("straggler_migration_limit") != "" || holdAction("retry_limit_reached") != "" {
+		t.Fatal("operator request must not expose automatic migration/retry limit overrides")
+	}
+}
