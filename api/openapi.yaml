@@ -31,6 +31,40 @@ tags:
     description: 상태 확인
 
 paths:
+  /api/auth/register:
+    post:
+      tags: [admin]
+      operationId: registerUser
+      summary: Create a regular user account
+      description: |
+        Same-origin public signup. The server fixes the role to user and never overwrites an existing account.
+        Passwords require at least 8 Unicode characters and at most 72 UTF-8 bytes.
+        Account creation does not issue a session; log in after successful signup.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [username, password, password_confirmation]
+              properties:
+                username: { type: string, pattern: '^[A-Za-z0-9_.@-]{1,64}$', maxLength: 64 }
+                password: { type: string, format: password, minLength: 8, maxLength: 72 }
+                password_confirmation: { type: string, format: password, minLength: 8, maxLength: 72 }
+      responses:
+        '201':
+          description: Regular account created; credentials and session tokens are not returned
+        '400':
+          description: Invalid username, short password, confirmation mismatch or unknown fields
+        '403':
+          description: Origin rejected
+        '409':
+          description: Username already exists
+        '429':
+          description: Password hashing capacity is busy; retry later
+        '503':
+          description: Registration store unavailable
   /api/auth/login:
     post:
       tags: [admin]

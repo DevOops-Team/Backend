@@ -23,6 +23,8 @@ go run ./cmd/operator-admin --role user <username>
 ```sql
 GRANT USAGE ON SCHEMA service_auth TO backend_auth;
 GRANT SELECT ON service_auth.users TO backend_auth;
+-- Public signup may insert only these columns. role remains the user default.
+GRANT INSERT (username, password_hash) ON service_auth.users TO backend_auth;
 GRANT UPDATE (failed_attempts, locked_until) ON service_auth.users TO backend_auth;
 GRANT SELECT, INSERT, DELETE ON service_auth.sessions TO backend_auth;
 ```
@@ -54,5 +56,13 @@ Backend에 `OPERATOR_DATABASE_URL` Secret을 주입한다. 관리자 DSN은 런�
 
 ## 범위
 
-계정은 운영자가 CLI로 등록한다. 공개 회원가입·계정별 학습 데이터 분리·학습 API 로그인 강제는 포함하지 않는다. 기존 공개 학습 경로의 정책은 유지한다. HTTP 입력의 role은 권한에 사용하지 않으며, 역할 변경은 version 증가로 기존 세션을 무효화한다. Frontend의 새 역할 UI 전에 Backend와 DB CHECK 마이그레이션을 적용한다. 구버전 Backend는 operator-session 경로가 없어 새 nginx가 관리자 페이지를 안전하게 차단할 수 있으므로 Backend 먼저 배포한다.
+일반 사용자 계정은 /register → POST /api/auth/register로 생성할 수 있다. 운영자 계정·역할 변경은 CLI로만 처리한다. 계정별 학습 데이터 분리·학습 API 로그인 강제는 포함하지 않는다. 기존 공개 학습 경로의 정책은 유지한다. HTTP 입력의 role은 권한에 사용하지 않으며, 역할 변경은 version 증가로 기존 세션을 무효화한다. Frontend의 새 역할 UI 전에 Backend와 DB CHECK 마이그레이션을 적용한다. 구버전 Backend는 operator-session 경로가 없어 새 nginx가 관리자 페이지를 안전하게 차단할 수 있으므로 Backend 먼저 배포한다.
 
+
+## 간단 회원가입
+
+- 입력은 username, password, password_confirmation 세 필드다. 아이디는 기존 계정 형식(영문·숫자·._@-, 1~64자), 비밀번호는 8자 이상·UTF-8 72바이트 이하이며 확인 값이 같아야 한다.
+- 서버는 같은 Origin만 허용하고 알 수 없는 필드(예: role)는 거부한다. 항상 user 역할이며 기존 아이디는 409로 끝내고 비밀번호·역할·세션을 변경하지 않는다.
+- bcrypt cost 12 해시만 저장한다. 복제본당 동시 해시 두 건을 초과하면 429와 Retry-After를 반환한다.
+- 201 응답 뒤 로그인한다. 회원가입은 세션을 발급하지 않고 비밀번호·토큰을 응답하지 않는다.
+- 배포 전 관리자 CLI의 Migrate 실행으로 role 기본값을 user로 갱신하고 위 INSERT(username,password_hash) 권한을 런타임 역할에 부여한다. role 열 INSERT·UPDATE 권한과 관리자 DSN은 런타임에 부여하지 않는다. 기본값이 user가 아니면 가입 트랜잭션을 롤백한다.
