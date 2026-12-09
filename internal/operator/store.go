@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -22,6 +23,8 @@ var Schema string
 var initialAccount string
 
 var ErrCredentials = errors.New("invalid operator credentials")
+var ErrAccountExists = errors.New("username already exists")
+var ErrRegistrationInput = errors.New("invalid registration input")
 
 type Identity struct {
 	Username string `json:"username"`
@@ -154,4 +157,37 @@ func (p *Postgres) Migrate(ctx context.Context) error { _, err := p.pool.Exec(ct
 func (p *Postgres) SeedInitial(ctx context.Context) error {
 	_, err := p.pool.Exec(ctx, initialAccount)
 	return err
+}
+
+func validRegistration(username, password string) bool {
+	return usernamePattern.MatchString(username) && utf8.ValidString(password) && utf8.RuneCountInString(password) >= 8 && len(password) <= 72
+}
+
+// Register creates a regular account only. It never updates an existing identity.
+func (p *Postgres) Register(ctx context.Context, username, password string) error {
+	if !validRegistration(username, password) {
+		return ErrRegistrationInput
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), 12)
+	if err != nil {
+		return err
+	}
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var role string
+	err = tx.QueryRow(ctx, `INSERT INTO service_auth.users(username,password_hash) VALUES($1,$2)
+ ON CONFLICT(username) DO NOTHING RETURNING role`, username, string(hash)).Scan(&role)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrAccountExists
+	}
+	if err != nil {
+		return err
+	}
+	if role != "user" {
+		return errors.New("registration role default is not user")
+	}
+	return tx.Commit(ctx)
 }
