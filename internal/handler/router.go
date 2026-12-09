@@ -84,6 +84,7 @@ func NewRouterWithOperator(jobs JobService, allowedOrigin string, holds HoldCont
 	r.GET("/api/jobs/:id/model/files/:name", h.modelFile)
 	r.GET("/api/jobs/:id/checkpoints", h.checkpoints)
 	r.GET("/api/jobs/:id/checkpoints/:generation/:step", h.checkpoint)
+	r.GET("/api/jobs/:id/checkpoints/:generation/:step/download", h.checkpointDownload)
 	r.GET("/api/jobs/:id/checkpoints/:generation/:step/files/:name", h.checkpointFile)
 
 	r.GET("/openapi.yaml", openAPISpec)

@@ -31,6 +31,30 @@ tags:
     description: 상태 확인
 
 paths:
+  /api/jobs/{id}/checkpoints/{generation}/{step}/download:
+    get:
+      tags: [model]
+      summary: 승인 체크포인트 전체 내려받기
+      operationId: downloadCheckpoint
+      description: 단일 파일은 S3로 리다이렉트하고 여러 파일은 크기와 SHA-256을 검증하며 ZIP으로 스트리밍합니다. 스트리밍 실패 시 ZIP을 완료하지 않으며 X-Archive-Error 트레일러를 남깁니다.
+      parameters:
+        - $ref: "#/components/parameters/JobID"
+        - $ref: "#/components/parameters/Generation"
+        - $ref: "#/components/parameters/Step"
+      responses:
+        "200":
+          description: 모든 체크포인트 파일의 ZIP
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        "302":
+          description: 단일 파일의 짧은 만료 S3 다운로드 URL
+          headers:
+            Location:
+              schema: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "502": { $ref: "#/components/responses/BadGateway" }
   /api/auth/register:
     post:
       tags: [admin]
