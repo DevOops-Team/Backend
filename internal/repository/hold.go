@@ -49,17 +49,23 @@ func (h *Holds) Get(ctx context.Context, id string) (model.HoldStatus, error) {
 	if s.EventID != id {
 		return s, ErrHoldProjectionUnavailable
 	}
-	latest, err := h.projection.ReadHoldRequest(ctx, id, "")
-	if err != nil {
-		return s, err
-	}
-	if latest != nil && validHoldProjectionRequest(*latest) && latest.JobID == s.JobID && latest.Cluster == s.Cluster && latest.StateVersion == s.StateVersion && latest.RecordedAt == s.RecordedAt && latest.Generation == s.Generation && latest.ReasonCode == s.ReasonCode {
-		copy := latest.Status
-		if copy.State != "consumed" && copy.State != "completed" && copy.State != "rejected" && latest.ExpiresAt <= time.Now().Unix() {
-			copy.State = "expired"
-			copy.Outcome = "expired"
+	if vpnHold(s) {
+		// Data 023 intentionally excludes unknown actions from the request view.
+		// VPN progress is already in the controller's authoritative state snapshot.
+		s.LatestRequest = vpnRequestStatus(s.VPNRecheck, time.Now())
+	} else {
+		latest, err := h.projection.ReadHoldRequest(ctx, id, "")
+		if err != nil {
+			return s, err
 		}
-		s.LatestRequest = &copy
+		if latest != nil && validHoldProjectionRequest(*latest) && latest.JobID == s.JobID && latest.Cluster == s.Cluster && latest.StateVersion == s.StateVersion && latest.RecordedAt == s.RecordedAt && latest.Generation == s.Generation && latest.ReasonCode == s.ReasonCode {
+			copy := latest.Status
+			if copy.State != "consumed" && copy.State != "completed" && copy.State != "rejected" && latest.ExpiresAt <= time.Now().Unix() {
+				copy.State = "expired"
+				copy.Outcome = "expired"
+			}
+			s.LatestRequest = &copy
+		}
 	}
 	observed, err := time.Parse(time.RFC3339Nano, s.ObservedAt)
 	age := time.Since(observed)
@@ -70,7 +76,7 @@ func (h *Holds) Get(ctx context.Context, id string) (model.HoldStatus, error) {
 		// The controller's snapshot and local supported actions must both permit the action.
 		wanted := holdAction(s.ReasonCode)
 		for _, action := range s.AvailableActions {
-			if action == wanted && action != "" {
+			if (action == wanted && action != "") || (action == model.HoldVPN && vpnHold(s) && (s.VPNRecheck == nil || !s.VPNRecheck.Pending)) {
 				available = append(available, action)
 				break
 			}
@@ -92,8 +98,26 @@ func holdAction(reason string) string {
 }
 func (h *Holds) Request(ctx context.Context, id, actor string, in model.HoldRequest) (*model.HoldRequestStatus, error) {
 	in.Note = strings.TrimSpace(in.Note)
-	if actor == "" || in.StateVersion < 1 || (in.Action == model.HoldAfterRepair && in.Note == "") {
+	if actor == "" || in.StateVersion < 1 || ((in.Action == model.HoldAfterRepair || in.Action == model.HoldVPN) && in.Note == "") {
 		return nil, ErrHoldChanged
+	}
+	if in.Action == model.HoldVPN {
+		s, err := h.Get(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		// Return the existing read-only request; never publish another request for
+		// a UUID already acknowledged by this source's controller snapshot.
+		if latest := s.LatestRequest; latest != nil && latest.ID == in.ID {
+			if s.Generation != in.Generation || s.RecordedAt != in.RecordedAt || s.ReasonCode != in.ReasonCode {
+				return nil, ErrHoldChanged
+			}
+			return latest, nil
+		}
+		if !vpnHold(s) || !validHoldRequest(s, in) || (s.VPNRecheck != nil && s.VPNRecheck.Pending) {
+			return nil, ErrHoldChanged
+		}
+		return h.publishRequest(ctx, s, actor, in)
 	}
 	old, err := h.projection.ReadHoldRequest(ctx, id, in.ID)
 	if err != nil {
@@ -119,6 +143,10 @@ func (h *Holds) Request(ctx context.Context, id, actor string, in model.HoldRequ
 	if latest := s.LatestRequest; latest != nil && (latest.State == "accepted" || latest.State == "published" || (latest.State == "completed" && !latest.Retryable)) {
 		return nil, ErrHoldChanged
 	}
+	return h.publishRequest(ctx, s, actor, in)
+}
+
+func (h *Holds) publishRequest(ctx context.Context, s model.HoldStatus, actor string, in model.HoldRequest) (*model.HoldRequestStatus, error) {
 	now := time.Now().UTC()
 	body, err := holdRequestBody(s, actor, in, now, h.signingKey)
 	if err != nil {
