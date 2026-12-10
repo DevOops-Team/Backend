@@ -44,9 +44,14 @@ func TestVPNRequestUsesExistingSignedKafkaContract(t *testing.T) {
 	fields := []string{event.EventID, event.OccurredAt, "original", in.ID, in.Action, "job", strconv.Itoa(in.Generation), "eks-a",
 		strconv.FormatInt(in.StateVersion, 10), strconv.Itoa(in.RecordedAt), in.ReasonCode, "web:operator", in.Note,
 		strconv.FormatInt(int64(q["requested_at"].(float64)), 10), strconv.FormatInt(int64(q["expires_at"].(float64)), 10)}
-	raw, _ := json.Marshal(fields)
+	raw, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
 	mac := hmac.New(sha256.New, []byte(strings.Repeat("k", 32)))
-	mac.Write(raw)
+	if _, err := mac.Write(raw); err != nil {
+		t.Fatal(err)
+	}
 	if q["signature"] != hex.EncodeToString(mac.Sum(nil)) {
 		t.Fatal("signature differs from controller canonical input")
 	}
