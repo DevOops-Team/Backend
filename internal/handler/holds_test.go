@@ -57,3 +57,26 @@ func TestHoldRoutesRequireOperatorAndUseServerIdentity(t *testing.T) {
 		t.Fatalf("disabled HOLD route = %d", got)
 	}
 }
+
+func TestVPNRecheckUsesExistingAdminRouteAndSessionIdentity(t *testing.T) {
+	s := &holdTestService{}
+	r := NewRouterWithOperator(nil, "", HoldControl{Service: s, Actor: "operator", Token: "configured"}, testOperator())
+	for _, note := range []string{"", "관리자 화면에서 VPN 현재 상태 재확인 요청"} {
+		body := `{"stateVersion":1,"requestId":"0132e2d2-bb81-4222-8f8a-9a4060904c5d","action":"recheck_vpn","generation":1,"reasonCode":"collector_unhealthy","holdRecordedAt":100,"note":"` + note + `"}`
+		req := httptest.NewRequest(http.MethodPost, "/api/admin/holds/original/requests", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		authorize(req)
+		out := httptest.NewRecorder()
+		r.ServeHTTP(out, req)
+		want := 202
+		if note == "" {
+			want = 400
+		}
+		if out.Code != want {
+			t.Fatal(out.Code, out.Body.String())
+		}
+	}
+	if s.calls != 1 || s.actor != "admin" || s.input.Action != model.HoldVPN {
+		t.Fatal(s)
+	}
+}

@@ -67,8 +67,8 @@ func (h HoldControl) request(c *gin.Context) {
 	}
 	in.Note = strings.TrimSpace(in.Note)
 	if !holdRequestID.MatchString(in.ID) || in.StateVersion < 1 || in.Generation < 1 || in.RecordedAt < 1 || in.ReasonCode == "" ||
-		len(in.Note) > 1000 || (in.Action == model.HoldAfterRepair && in.Note == "") {
-		bad(c, "request UUID, source generation, reason code and HOLD timestamp are required; after-repair requests also require a note")
+		len(in.Note) > 1000 || ((in.Action == model.HoldAfterRepair || in.Action == model.HoldVPN) && in.Note == "") {
+		bad(c, "request UUID, source generation, reason code and HOLD timestamp are required; after-repair and VPN requests also require a note")
 		return
 	}
 	actor := c.GetString(operator.IdentityKey)

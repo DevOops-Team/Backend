@@ -718,12 +718,12 @@ paths:
               required: [requestId, action, generation, reasonCode, holdRecordedAt, stateVersion]
               properties:
                 requestId: { type: string, format: uuid, description: 같은 요청의 HTTP 재시도 시 동일한 UUID 사용 }
-                action: { type: string, enum: [recheck_fault, recheck_after_repair] }
+                action: { type: string, enum: [recheck_fault, recheck_after_repair, recheck_vpn] }
                 generation: { type: integer, minimum: 1 }
                 reasonCode: { type: string }
                 holdRecordedAt: { type: integer, minimum: 1 }
                 stateVersion: { type: integer, minimum: 1 }
-                note: { type: string, maxLength: 1000, description: 수정 후 재검토에는 검증 메모 필수 }
+                note: { type: string, maxLength: 1000, description: 수정 후 재검토와 VPN 재확인에는 메모 필수 }
       responses:
         "202":
           description: 요청 접수 또는 Kafka 발행 확인. 증거 확인이나 복구 재개는 후속 처리.
@@ -828,17 +828,29 @@ components:
         availableActions:
           type: array
           items: { type: string }
+        serviceInterruption:
+          type: object
+          properties:
+            kind: { type: string, enum: [vpn] }
+            blocked: { type: boolean }
+        vpnRecheck:
+          type: object
+          properties:
+            requestId: { type: string, format: uuid }
+            pending: { type: boolean }
+            expiresAt: { type: integer, description: Unix seconds }
+            resultCode: { type: string }
         latestRequest: { $ref: "#/components/schemas/AdminHoldRequest" }
     AdminHoldRequest:
       type: object
       required: [requestId, action, handler, state]
       properties:
         requestId: { type: string, format: uuid }
-        action: { type: string, enum: [recheck_fault, recheck_after_repair] }
+        action: { type: string, enum: [recheck_fault, recheck_after_repair, recheck_vpn] }
         handler: { type: string, enum: [controller, classifier] }
         outcome: { type: string, description: new_fault_event 또는 request_state이며 복구 완료를 뜻하지 않음 }
         state: { type: string, enum: [accepted, published, consumed, expired, completed, rejected] }
-        resultCode: { type: string, enum: [published, no_evidence, lookup_failed, execution_inactive], description: 분류기 조사 결과이며 복구 완료가 아님 }
+        resultCode: { type: string, enum: [published, no_evidence, lookup_failed, execution_inactive, still_down, cancelled, superseded, request_expired, hold_changed, execution_ended, execution_changed, execute_mode_required, source_not_found, request_already_pending], description: 조회 결과 또는 거절 사유이며 복구 완료가 아님 }
         newEventId: { type: string, description: 선택 항목이며 분류기 계약에 없으면 추정하지 않는 새 사건 ID }
         resultAt: { type: string, format: date-time }
         retryable: { type: boolean, description: 현재 HOLD에서 새 요청 UUID로 재조회 가능 여부 }
