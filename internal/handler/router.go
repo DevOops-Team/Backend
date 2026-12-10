@@ -48,7 +48,7 @@ func NewRouterWithHolds(jobs JobService, allowedOrigin string, holds HoldControl
 	return NewRouterWithOperator(jobs, allowedOrigin, holds, operator.Auth{Origin: allowedOrigin, Secure: true})
 }
 
-func NewRouterWithOperator(jobs JobService, allowedOrigin string, holds HoldControl, auth operator.Auth) *gin.Engine {
+func NewRouterWithOperator(jobs JobService, allowedOrigin string, holds HoldControl, auth operator.Auth, statusSources ...ServiceStatusReader) *gin.Engine {
 	r := gin.New()
 	r.Use(middleware.Logger(), gin.Recovery(), middleware.CORS(allowedOrigin), auth.Guard)
 	if err := r.SetTrustedProxies(nil); err != nil { // no proxy in front; ignore X-Forwarded-For
@@ -62,6 +62,7 @@ func NewRouterWithOperator(jobs JobService, allowedOrigin string, holds HoldCont
 	r.POST("/api/auth/logout", auth.Logout)
 	h := &jobHandler{jobs: jobs}
 	r.GET("/healthz", healthz)
+	r.GET("/api/service-status", serviceStatus(statusSources))
 	r.GET("/api/training/options", h.options)
 	r.POST("/api/uploads", h.createUpload)
 	r.POST("/api/jobs", h.create)

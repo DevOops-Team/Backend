@@ -31,6 +31,28 @@ tags:
     description: 상태 확인
 
 paths:
+  /api/service-status:
+    get:
+      tags: [health]
+      summary: 일반 사용자 화면의 VPN 장애 차단 상태
+      operationId: getServiceStatus
+      description: 복컨 recovery.state 투영을 읽는 공개 상태 API. 작업 ID·권한·진단은 노출하지 않습니다. 오래된 활성 장애는 정상으로 간주하지 않습니다. UI 동작용이며 API 인증 정책을 대체하지 않습니다.
+      responses:
+        "200":
+          description: 서비스 상태
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [state, blocked, projectionFresh, observedAt, message]
+                properties:
+                  state: {type: string, enum: [available, vpn_recovering]}
+                  blocked: {type: boolean}
+                  projectionFresh: {type: boolean}
+                  observedAt: {type: string, format: date-time}
+                  message: {type: string}
+        "503":
+          description: 상태 투영 조회 불가. 정상 응답으로 해석하지 않습니다.
   /api/jobs/{id}/checkpoints/{generation}/{step}/download:
     get:
       tags: [model]
