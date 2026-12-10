@@ -130,7 +130,7 @@ func run() error {
 	gin.SetMode(gin.ReleaseMode)
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           handler.NewRouterWithOperator(jobs, cfg.AllowedOrigin, holds, auth),
+		Handler:           handler.NewRouterWithOperator(jobs, cfg.AllowedOrigin, holds, auth, records),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
