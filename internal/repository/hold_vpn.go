@@ -23,13 +23,13 @@ func vpnRequestStatus(r *model.VPNRecheck, now time.Time) *model.HoldRequestStat
 		s.State = "expired"
 	default:
 		switch r.ResultCode {
-		case "published", "still_down", "lookup_failed", "no_evidence", "execution_inactive", "cancelled", "superseded":
+		case "published", "still_down", "lookup_failed", "execution_inactive":
 			s.State = "consumed"
 		default:
 			s.State = "rejected"
 		}
 	}
 	s.Outcome = s.State
-	s.Retryable = s.State == "expired" || (s.State == "consumed" && (r.ResultCode == "still_down" || r.ResultCode == "lookup_failed" || r.ResultCode == "no_evidence"))
+	s.Retryable = s.State == "expired" || (s.State == "consumed" && (r.ResultCode == "still_down" || r.ResultCode == "lookup_failed"))
 	return s
 }

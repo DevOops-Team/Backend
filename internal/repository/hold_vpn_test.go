@@ -37,7 +37,10 @@ func TestVPNRequestUsesExistingSignedKafkaContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := event.Payload
-	if q["action"] != model.HoldVPN || event.Generation != p.state.Generation || q["note"] != in.Note {
+	if event.Type != "recovery.evidence_recheck_requested" || event.Source != "backend" ||
+		q["action"] != model.HoldVPN || event.Generation != p.state.Generation || q["note"] != in.Note ||
+		q["source_event_id"] != "original" || q["request_id"] != in.ID ||
+		q["expires_at"].(float64)-q["requested_at"].(float64) != 900 {
 		t.Fatal(event)
 	}
 	// Same field order/canonicalization as K8s HoldControl.receive, including Korean note.
@@ -94,7 +97,7 @@ func TestVPNResultUsesControllerSnapshotAndCanRetryAfterFailure(t *testing.T) {
 	_, fixture, k, in := vpnFixture()
 	p := &vpnStateOnly{*fixture}
 	h := NewHolds(p, k, "recovery.evidence.request", strings.Repeat("k", 32))
-	for _, code := range []string{"published", "still_down", "lookup_failed", "no_evidence", "cancelled", "execution_inactive", "superseded"} {
+	for _, code := range []string{"published", "still_down", "lookup_failed", "execution_inactive"} {
 		p.state.VPNRecheck = &model.VPNRecheck{RequestID: "previous", ExpiresAt: time.Now().Add(time.Minute).Unix(), ResultCode: code}
 		status, err := h.Get(context.Background(), "original")
 		if err != nil || status.LatestRequest == nil || status.LatestRequest.State != "consumed" || status.LatestRequest.ResultCode != code {

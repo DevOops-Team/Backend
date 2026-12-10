@@ -14,8 +14,9 @@ actor는 서버의 운영자 세션에서 결정한다. 기존 HMAC 정규화·1
 recovery.evidence.request에 recovery.evidence_recheck_requested를 발행한다.
 응답 published는 Kafka 전달 확인이며 복구 완료가 아니다.
 
-복컨은 이 요청을 검증하고, 원본 범위를 담은 recovery.vpn_recheck_requested를 같은 요청 토픽으로 보낸다.
-Monitoring이 실제 VPN·AWS·수집 경로를 조회해야 한다. K8s #181의 계약을 따른다.
+분류기와 복컨이 같은 recovery.evidence_recheck_requested 원본을 각각 구독한다.
+분류기는 action=recheck_vpn으로 실제 VPN·AWS·수집 경로를 조회하며, 복컨은 서명·원본 VPN HOLD·현재 권한을 검증한다.
+별도 중계 type이나 두 번째 요청 메시지는 없다. K8s #181의 최신 계약을 따른다.
 
 ## 기존 projection 재사용
 
@@ -29,11 +30,13 @@ Data 021의 상태 snapshot JSONB는 payload 전체를 보존하므로 새 migra
 - latestRequest: action=recheck_vpn, handler=controller, state/outcome=accepted/consumed/expired/rejected.
 
 pending은 accepted, 완료 결과는 consumed로 표시한다. consumed는 조회 처리 완료이며 HOLD 해제를 뜻하지 않는다.
-published 결과는 실제 정상화 근거 발행, still_down/lookup_failed/no_evidence는 HOLD 유지다.
+published 결과는 실제 정상화 근거 발행, still_down/lookup_failed는 HOLD 유지다.
 중단·취소·다른 실행으로 전환된 작업은 복컨이 재개를 거절한다.
 동일한 UUID가 현재 snapshot에 있으면 기존 상태만 반환하고 추가 발행하지 않는다.
 그 외 네트워크 재전송의 최종 중복 방지와 범위 검증은 복컨의 영속 receipt가 담당한다.
-분류기 결과가 요청보다 먼저 도착해도 복컨이 연결하며, Backend는 다음 상태 snapshot을 읽는다.
+분류기 결과는 published(+new_event_id), still_down, lookup_failed, execution_inactive 네 가지다.
+만료 요청에는 분류기 결과가 없어도 복컨이 15분 만료를 반영한다.
+분류기 결과가 요청보다 먼저 도착해도 복컨이 영속 보관 후 연결하며, Backend는 다음 상태 snapshot을 읽는다.
 
 ## 연동 검증
 
