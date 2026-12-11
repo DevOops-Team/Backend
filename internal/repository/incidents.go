@@ -50,6 +50,7 @@ func (r *JobRecords) Incidents(ctx context.Context, q model.IncidentQuery) ([]mo
 	rows.Close()
 	if q.IncludeRaw {
 		r.attachIncidentRaw(ctx, out)
+		r.attachIncidentPlacements(ctx, out)
 	}
 	return out, nil
 }

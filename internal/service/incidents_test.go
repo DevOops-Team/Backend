@@ -38,7 +38,7 @@ type rawIncidentRecords struct {
 
 func (r rawIncidentRecords) Incidents(_ context.Context, q model.IncidentQuery) ([]model.IncidentEvent, error) {
 	*r.got = q
-	return []model.IncidentEvent{{ID: "event", Raw: []byte(`{"log_line":"operator detail"}`), InitDetail: []byte(`{"error":"AccessDenied"}`), InitReason: "download_failed", RawStatus: "available", RawSourceEventID: "source"}}, nil
+	return []model.IncidentEvent{{ID: "event", Raw: []byte(`{"log_line":"operator detail"}`), InitDetail: []byte(`{"error":"AccessDenied"}`), InitReason: "download_failed", Placement: &model.IncidentPlacement{Cluster: "eks-a"}, RawStatus: "available", RawSourceEventID: "source"}}, nil
 }
 func TestRawOnlyReturnedThroughAdminService(t *testing.T) {
 	var got model.IncidentQuery
@@ -47,7 +47,7 @@ func TestRawOnlyReturnedThroughAdminService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.IncludeRaw || len(page.Items[0].Raw) != 0 || len(page.Items[0].InitDetail) != 0 || page.Items[0].RawStatus != "" || page.Items[0].InitReason != "" {
+	if page.Items[0].Placement != nil || got.IncludeRaw || len(page.Items[0].Raw) != 0 || len(page.Items[0].InitDetail) != 0 || page.Items[0].RawStatus != "" || page.Items[0].InitReason != "" {
 		t.Fatal(page)
 	}
 	page, err = s.AdminIncidents(t.Context(), model.IncidentQuery{})

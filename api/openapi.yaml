@@ -941,6 +941,24 @@ components:
         origin: { type: string, enum: [user, platform, injected, unknown] }
         category: { type: string }
         recoveryAction: { type: string, description: 복구 컨트롤러가 기록한 실제 판정 액션. 구 DB 뷰에서는 생략됨, example: RETRY_GROUP }
+        placement:
+          type: object
+          description: 관리자 전용. 명시적 복구 ID로 연결한 job-watcher 배치 관측과 이전 세대 비교. 미확인 시 생략하며 물리 Node/Pod UID 동일성을 뜻하지 않음.
+          properties:
+            cluster: { type: string }
+            generation: { type: integer }
+            sourceEventId: { type: string }
+            previousCluster: { type: string }
+            previousNodes: { type: array, items: { type: string } }
+            previousSourceEventId: { type: string }
+            evidence: { type: string, enum: [node_name] }
+            nodes:
+              type: array
+              items:
+                type: object
+                properties:
+                  name: { type: string }
+                  relation: { type: string, enum: [same_node_name, different_node, unknown] }
         initFailureSourceEventId: { type: string, description: 검증된 init 오류 근거의 원본 사건 ID }
         initFailureCode: { type: string, description: 원문 오류 대신 복컨이 분류한 init 실패 표시용 코드 }
         raw: { type: object, additionalProperties: true, description: 관리자 사건 조회에만 포함하는 원본 raw }
