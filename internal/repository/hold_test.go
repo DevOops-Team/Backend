@@ -176,3 +176,36 @@ func TestUnsupportedHoldActionsAndChangedStateVersionCannotUnlock(t *testing.T) 
 		t.Fatal("old state version attached", err)
 	}
 }
+
+func TestAllScopedHoldsOfferOnlySnapshotAuthorizedRechecks(t *testing.T) {
+	for _, reason := range []string{"ambiguous_job_failure", "classifier_hold", "site_heartbeat_alive", "future_hold_reason"} {
+		t.Run(reason, func(t *testing.T) {
+			h, p, k, in := holdFixture()
+			p.state.ReasonCode = reason
+			p.state.AvailableActions = []string{model.HoldFault}
+			in.ReasonCode = reason
+			in.Action = model.HoldFault
+			in.Note = ""
+			s, err := h.Get(context.Background(), "original")
+			if err != nil || len(s.AvailableActions) != 1 || s.AvailableActions[0] != model.HoldFault {
+				t.Fatal(s, err)
+			}
+			if _, err = h.Request(context.Background(), "original", "operator", in); err != nil || len(k.bodies) != 1 {
+				t.Fatal(err)
+			}
+			p.state.AvailableActions = nil
+			if _, err = h.Request(context.Background(), "original", "operator", in); !errors.Is(err, ErrHoldChanged) {
+				t.Fatal("missing snapshot permission accepted", err)
+			}
+		})
+	}
+}
+func TestReadOnlyRecheckCanBeOfferedDuringRepairBarrier(t *testing.T) {
+	h, p, _, _ := holdFixture()
+	p.state.ReasonCode = "init_non_transient_failure"
+	p.state.AvailableActions = []string{model.HoldFault}
+	s, err := h.Get(context.Background(), "original")
+	if err != nil || len(s.AvailableActions) != 1 || s.AvailableActions[0] != model.HoldFault {
+		t.Fatal(s, err)
+	}
+}

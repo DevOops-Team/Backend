@@ -76,7 +76,7 @@ func (h *Holds) Get(ctx context.Context, id string) (model.HoldStatus, error) {
 		// The controller's snapshot and local supported actions must both permit the action.
 		wanted := holdAction(s.ReasonCode)
 		for _, action := range s.AvailableActions {
-			if (action == wanted && action != "") || (action == model.HoldVPN && vpnHold(s) && (s.VPNRecheck == nil || !s.VPNRecheck.Pending)) {
+			if (action == wanted && action != "") || action == model.HoldFault || (action == model.HoldVPN && vpnHold(s) && (s.VPNRecheck == nil || !s.VPNRecheck.Pending)) {
 				available = append(available, action)
 				break
 			}
@@ -90,10 +90,10 @@ func holdAction(reason string) string {
 	case "old_placement_mismatch", "unclassified_job_failure":
 		return model.HoldFault
 	case "init_non_transient_failure", "config_mismatch", "registration_missing", "api_attempts_exhausted", "operation_error",
-		"straggler_capacity_insufficient", "straggler_capacity_unknown":
+		"straggler_capacity_insufficient", "straggler_capacity_unknown", "stage_timeout":
 		return model.HoldAfterRepair
 	default:
-		return ""
+		return model.HoldFault
 	}
 }
 func (h *Holds) Request(ctx context.Context, id, actor string, in model.HoldRequest) (*model.HoldRequestStatus, error) {
