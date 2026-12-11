@@ -32,7 +32,7 @@ func aggregateServiceStatus(raws [][]byte, now time.Time) (model.ServiceStatus, 
 		if *snapshot.ServiceInterruption.Blocked {
 			result.Blocked = true
 			result.State = "vpn_recovering"
-			result.Message = "VPN 연결 장애로 학습 서비스를 복구하고 있습니다. 복구가 확인되면 자동으로 이용을 재개합니다."
+			result.Message = "학습 서비스가 불안정 합니다. 복구가 확인되면 다시 이용해주세요."
 			// A stale active outage never becomes a healthy service by timeout.
 			if now.Sub(observed) > 90*time.Second {
 				result.ProjectionFresh = false
