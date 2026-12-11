@@ -21,25 +21,26 @@ type HoldInterruption struct {
 }
 
 type HoldStatus struct {
-	InitFailureCode     string             `json:"initFailureCode,omitempty"`
-	VPNRecheck          *VPNRecheck        `json:"vpnRecheck,omitempty"`
-	ServiceInterruption *HoldInterruption  `json:"serviceInterruption,omitempty"`
-	StateVersion        int64              `json:"stateVersion"`
-	ObservedAt          string             `json:"observedAt"`
-	ProjectionFresh     bool               `json:"projectionFresh"`
-	EventID             string             `json:"sourceEventId"`
-	JobID               string             `json:"jobId"`
-	Generation          int                `json:"generation"`
-	Cluster             string             `json:"cluster"`
-	State               string             `json:"state"`
-	Stage               string             `json:"stage"`
-	ReasonCode          string             `json:"reasonCode"`
-	BlockingEvidence    string             `json:"blockingEvidence,omitempty"`
-	LastCheck           string             `json:"lastCheck,omitempty"`
-	RelocationRequest   string             `json:"relocationRequest,omitempty"`
-	RecordedAt          int                `json:"holdRecordedAt"`
-	AvailableActions    []string           `json:"availableActions"`
-	LatestRequest       *HoldRequestStatus `json:"latestRequest,omitempty"`
+	InitFailureSourceEventID string             `json:"initFailureSourceEventId,omitempty"`
+	InitFailureCode          string             `json:"initFailureCode,omitempty"`
+	VPNRecheck               *VPNRecheck        `json:"vpnRecheck,omitempty"`
+	ServiceInterruption      *HoldInterruption  `json:"serviceInterruption,omitempty"`
+	StateVersion             int64              `json:"stateVersion"`
+	ObservedAt               string             `json:"observedAt"`
+	ProjectionFresh          bool               `json:"projectionFresh"`
+	EventID                  string             `json:"sourceEventId"`
+	JobID                    string             `json:"jobId"`
+	Generation               int                `json:"generation"`
+	Cluster                  string             `json:"cluster"`
+	State                    string             `json:"state"`
+	Stage                    string             `json:"stage"`
+	ReasonCode               string             `json:"reasonCode"`
+	BlockingEvidence         string             `json:"blockingEvidence,omitempty"`
+	LastCheck                string             `json:"lastCheck,omitempty"`
+	RelocationRequest        string             `json:"relocationRequest,omitempty"`
+	RecordedAt               int                `json:"holdRecordedAt"`
+	AvailableActions         []string           `json:"availableActions"`
+	LatestRequest            *HoldRequestStatus `json:"latestRequest,omitempty"`
 }
 
 type HoldRequest struct {

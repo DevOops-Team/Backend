@@ -811,6 +811,7 @@ components:
     AdminHoldStatus:
       type: object
       properties:
+        initFailureSourceEventId: { type: string, description: 검증된 init 오류 근거의 원본 사건 ID }
         initFailureCode: { type: string, description: 원문 오류 대신 복컨이 분류한 init 실패 표시용 코드 }
         stateVersion: { type: integer }
         observedAt: { type: string, format: date-time }
@@ -940,6 +941,7 @@ components:
         origin: { type: string, enum: [user, platform, injected, unknown] }
         category: { type: string }
         recoveryAction: { type: string, description: 복구 컨트롤러가 기록한 실제 판정 액션. 구 DB 뷰에서는 생략됨, example: RETRY_GROUP }
+        initFailureSourceEventId: { type: string, description: 검증된 init 오류 근거의 원본 사건 ID }
         initFailureCode: { type: string, description: 원문 오류 대신 복컨이 분류한 init 실패 표시용 코드 }
         raw: { type: object, additionalProperties: true, description: 관리자 사건 조회에만 포함하는 원본 raw }
         initDetail: { type: object, additionalProperties: true, description: 관리자 조회의 원본 ckpt-init detail }

@@ -19,7 +19,7 @@ func (r *JobRecords) Incidents(ctx context.Context, q model.IncidentQuery) ([]mo
  COALESCE(to_jsonb(v)->>'recovery_action',''),COALESCE(to_jsonb(v)->>'recovery_state',''),
  COALESCE(to_jsonb(v)->>'source_event_id',''),COALESCE(to_jsonb(v)->>'fault_event_id',''),COALESCE(to_jsonb(v)->>'dedup_key',''),
  COALESCE(h.snapshot->>'state',''),COALESCE(h.snapshot->>'reasonCode',''),COALESCE(h.snapshot->>'relatedEventId',''),
- COALESCE(vpn.snapshot->'serviceInterruption'->>'kind','')='vpn', COALESCE(vpn.snapshot->>'initFailureCode','')
+ COALESCE(vpn.snapshot->'serviceInterruption'->>'kind','')='vpn', COALESCE(vpn.snapshot->>'initFailureCode',''),COALESCE(vpn.snapshot->>'initFailureSourceEventId','')
  FROM data.v_ui_incident_events v
  LEFT JOIN data.v_recovery_hold_state h ON v.event_type='recovery.held'
  AND h.source_event_id=COALESCE(NULLIF(to_jsonb(v)->>'source_event_id',''),NULLIF(v.recovery_id,''))
@@ -39,7 +39,7 @@ func (r *JobRecords) Incidents(ctx context.Context, q model.IncidentQuery) ([]mo
 	out := []model.IncidentEvent{}
 	for rows.Next() {
 		var e model.IncidentEvent
-		if err := rows.Scan(&e.ID, &e.Type, &e.Time, &e.JobID, &e.Generation, &e.Cluster, &e.Node, &e.Source, &e.Class, &e.Origin, &e.Category, &e.Topic, &e.SuggestedAction, &e.RecoveryID, &e.Phase, &e.Reason, &e.Message, &e.RecoveryAction, &e.RecoveryState, &e.SourceEventID, &e.FaultEventID, &e.DedupKey, &e.CurrentRecoveryState, &e.CurrentRecoveryReason, &e.RelatedRecoveryID, &e.VPNIncident, &e.InitFailureCode); err != nil {
+		if err := rows.Scan(&e.ID, &e.Type, &e.Time, &e.JobID, &e.Generation, &e.Cluster, &e.Node, &e.Source, &e.Class, &e.Origin, &e.Category, &e.Topic, &e.SuggestedAction, &e.RecoveryID, &e.Phase, &e.Reason, &e.Message, &e.RecoveryAction, &e.RecoveryState, &e.SourceEventID, &e.FaultEventID, &e.DedupKey, &e.CurrentRecoveryState, &e.CurrentRecoveryReason, &e.RelatedRecoveryID, &e.VPNIncident, &e.InitFailureCode, &e.InitFailureSourceEventID); err != nil {
 			return nil, err
 		}
 		out = append(out, e)

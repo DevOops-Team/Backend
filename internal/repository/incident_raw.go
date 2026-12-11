@@ -17,7 +17,7 @@ func (r *JobRecords) attachIncidentRaw(ctx context.Context, events []model.Incid
 	}
 	ids := []string{}
 	for _, e := range events {
-		for _, id := range []string{e.ID, e.SourceEventID, e.RecoveryID} {
+		for _, id := range []string{e.InitFailureSourceEventID, e.ID, e.SourceEventID, e.RecoveryID} {
 			if id != "" {
 				ids = append(ids, id)
 			}
@@ -55,7 +55,7 @@ func applyIncidentRaw(e *model.IncidentEvent, found map[string]incidentRaw) {
 	e.InitReason = ""
 	e.RawSourceEventID = ""
 	e.RawStatus = "not_recorded"
-	for _, id := range []string{e.ID, e.SourceEventID, e.RecoveryID} {
+	for _, id := range []string{e.InitFailureSourceEventID, e.ID, e.SourceEventID, e.RecoveryID} {
 		d, ok := found[id]
 		if !ok {
 			continue
