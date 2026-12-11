@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/DevOops-Team/Backend/internal/model"
+	"strings"
 )
 
 type incidentRaw struct {
@@ -15,18 +16,31 @@ func (r *JobRecords) attachIncidentRaw(ctx context.Context, events []model.Incid
 	if len(events) == 0 {
 		return
 	}
+	for i := range events {
+		if controllerDiagnosticOnly(events[i].Reason) {
+			applyIncidentRaw(&events[i], nil)
+		}
+	}
 	ids := []string{}
 	for _, e := range events {
+		if controllerDiagnosticOnly(e.Reason) {
+			continue
+		}
 		for _, id := range []string{e.InitFailureSourceEventID, e.ID, e.SourceEventID, e.RecoveryID} {
 			if id != "" {
 				ids = append(ids, id)
 			}
 		}
 	}
+	if len(ids) == 0 {
+		return
+	}
 	rows, err := r.pool.Query(ctx, `SELECT event_id,COALESCE(job_id,''),COALESCE(cluster,''),raw,init_detail,init_reason FROM data.v_ui_incident_raw WHERE event_id=ANY($1::text[])`, ids)
 	if err != nil {
 		for i := range events {
-			events[i].RawStatus = "unavailable"
+			if !controllerDiagnosticOnly(events[i].Reason) {
+				events[i].RawStatus = "unavailable"
+			}
 		}
 		return
 	}
@@ -41,7 +55,9 @@ func (r *JobRecords) attachIncidentRaw(ctx context.Context, events []model.Incid
 	}
 	if err != nil || rows.Err() != nil {
 		for i := range events {
-			events[i].RawStatus = "unavailable"
+			if !controllerDiagnosticOnly(events[i].Reason) {
+				events[i].RawStatus = "unavailable"
+			}
 		}
 		return
 	}
@@ -55,6 +71,10 @@ func applyIncidentRaw(e *model.IncidentEvent, found map[string]incidentRaw) {
 	e.InitReason = ""
 	e.RawSourceEventID = ""
 	e.RawStatus = "not_recorded"
+	if controllerDiagnosticOnly(e.Reason) {
+		e.RawStatus = "not_applicable"
+		return
+	}
 	for _, id := range []string{e.InitFailureSourceEventID, e.ID, e.SourceEventID, e.RecoveryID} {
 		d, ok := found[id]
 		if !ok {
@@ -70,4 +90,9 @@ func applyIncidentRaw(e *model.IncidentEvent, found map[string]incidentRaw) {
 		e.RawStatus = "available"
 		return
 	}
+}
+
+func controllerDiagnosticOnly(reason string) bool {
+	reason = strings.ToLower(reason)
+	return reason == "operation_error" || reason == "api_attempts_exhausted" || strings.HasPrefix(reason, "operation error:") || strings.HasPrefix(reason, "api attempt budget exhausted:")
 }

@@ -67,6 +67,7 @@ func (s *JobService) incidentPage(ctx context.Context, q model.IncidentQuery) (m
 			rows[i].Raw = nil
 			rows[i].InitDetail = nil
 			rows[i].InitReason = ""
+			rows[i].Placement = nil
 			rows[i].RawStatus = ""
 			rows[i].RawSourceEventID = ""
 		}
