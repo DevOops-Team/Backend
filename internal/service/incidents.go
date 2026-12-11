@@ -25,6 +25,7 @@ func (s *JobService) TrainingIncidents(ctx context.Context, id, cursor string) (
 	return s.incidentPage(ctx, model.IncidentQuery{JobID: id, Origin: "user", Cursor: cursor})
 }
 func (s *JobService) AdminIncidents(ctx context.Context, q model.IncidentQuery) (model.IncidentPage, error) {
+	q.IncludeRaw = true
 	if q.JobID != "" && !validJobID.MatchString(q.JobID) {
 		return model.IncidentPage{}, invalid("invalid job id")
 	}
@@ -60,6 +61,15 @@ func (s *JobService) incidentPage(ctx context.Context, q model.IncidentQuery) (m
 	rows, err := s.records.Incidents(ctx, q)
 	if err != nil {
 		return model.IncidentPage{}, upstream("incident data unavailable", err)
+	}
+	if !q.IncludeRaw {
+		for i := range rows {
+			rows[i].Raw = nil
+			rows[i].InitDetail = nil
+			rows[i].InitReason = ""
+			rows[i].RawStatus = ""
+			rows[i].RawSourceEventID = ""
+		}
 	}
 	page := model.IncidentPage{Items: rows}
 	if page.Items == nil {

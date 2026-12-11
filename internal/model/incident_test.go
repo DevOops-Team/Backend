@@ -44,3 +44,20 @@ func TestIncidentLinksDoNotInventJobOrGeneration(t *testing.T) {
 		t.Fatal("invented generation")
 	}
 }
+
+func TestInitFailureDisplayCodeIsPreserved(t *testing.T) {
+	var status HoldStatus
+	if err := json.Unmarshal([]byte(`{"initFailureCode":"init_s3_access_denied"}`), &status); err != nil {
+		t.Fatal(err)
+	}
+	if status.InitFailureCode != "init_s3_access_denied" {
+		t.Fatal(status)
+	}
+	encoded, err := json.Marshal(IncidentEvent{InitFailureCode: status.InitFailureCode})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(encoded), `"initFailureCode":"init_s3_access_denied"`) {
+		t.Fatal(string(encoded))
+	}
+}
