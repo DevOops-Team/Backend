@@ -3,6 +3,7 @@ package model
 import "time"
 
 type IncidentEvent struct {
+	InitFailureCode       string    `json:"initFailureCode,omitempty"`
 	VPNIncident           bool      `json:"vpnIncident,omitempty"`
 	CurrentRecoveryState  string    `json:"currentRecoveryState,omitempty"`
 	CurrentRecoveryReason string    `json:"currentRecoveryReason,omitempty"`

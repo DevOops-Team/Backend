@@ -21,6 +21,7 @@ type HoldInterruption struct {
 }
 
 type HoldStatus struct {
+	InitFailureCode     string             `json:"initFailureCode,omitempty"`
 	VPNRecheck          *VPNRecheck        `json:"vpnRecheck,omitempty"`
 	ServiceInterruption *HoldInterruption  `json:"serviceInterruption,omitempty"`
 	StateVersion        int64              `json:"stateVersion"`
