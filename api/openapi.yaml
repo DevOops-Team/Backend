@@ -939,6 +939,9 @@ components:
         origin: { type: string, enum: [user, platform, injected, unknown] }
         category: { type: string }
         recoveryAction: { type: string, description: 복구 컨트롤러가 기록한 실제 판정 액션. 구 DB 뷰에서는 생략됨, example: RETRY_GROUP }
+        currentRecoveryState: { type: string, description: 원본 HOLD와 동일 사건의 확인된 종료 상태, enum: [STALE, IGNORED] }
+        currentRecoveryReason: { type: string, description: 현재 종료 사유 코드 }
+        relatedRecoveryId: { type: string, description: 연결된 기존 복구 사건 ID }
         recoveryState: { type: string, description: 복구 컨트롤러가 기록한 실행 결과. stage와 별도, example: RECOVERED }
         sourceEventId: { type: string, description: 결과를 발생시킨 원본 사건 ID }
         faultEventId: { type: string, description: 명시적으로 연결된 장애 사건 ID }
