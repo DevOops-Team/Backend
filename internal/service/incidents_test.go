@@ -30,3 +30,31 @@ func TestTrainingIncidentsAlwaysUsesUserOriginAndJobScope(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+type rawIncidentRecords struct {
+	fakeRecords
+	got *model.IncidentQuery
+}
+
+func (r rawIncidentRecords) Incidents(_ context.Context, q model.IncidentQuery) ([]model.IncidentEvent, error) {
+	*r.got = q
+	return []model.IncidentEvent{{ID: "event", Raw: []byte(`{"log_line":"operator detail"}`), InitDetail: []byte(`{"error":"AccessDenied"}`), InitReason: "download_failed", RawStatus: "available", RawSourceEventID: "source"}}, nil
+}
+func TestRawOnlyReturnedThroughAdminService(t *testing.T) {
+	var got model.IncidentQuery
+	s := NewJobService(Config{}, Deps{Records: rawIncidentRecords{got: &got}})
+	page, err := s.TrainingIncidents(t.Context(), "abc123", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.IncludeRaw || len(page.Items[0].Raw) != 0 || len(page.Items[0].InitDetail) != 0 || page.Items[0].RawStatus != "" || page.Items[0].InitReason != "" {
+		t.Fatal(page)
+	}
+	page, err = s.AdminIncidents(t.Context(), model.IncidentQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.IncludeRaw || len(page.Items[0].Raw) == 0 || page.Items[0].RawStatus != "available" {
+		t.Fatal(page)
+	}
+}

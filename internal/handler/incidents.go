@@ -16,6 +16,7 @@ func (h *jobHandler) trainingIncidents(c *gin.Context) {
 	c.JSON(http.StatusOK, page)
 }
 func (h *jobHandler) adminIncidents(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	lifecycle := c.Query("includeLifecycle")
 	if lifecycle != "" && lifecycle != "true" && lifecycle != "false" {
 		bad(c, "invalid includeLifecycle")

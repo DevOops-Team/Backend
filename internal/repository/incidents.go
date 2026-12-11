@@ -44,5 +44,12 @@ func (r *JobRecords) Incidents(ctx context.Context, q model.IncidentQuery) ([]mo
 		}
 		out = append(out, e)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	if q.IncludeRaw {
+		r.attachIncidentRaw(ctx, out)
+	}
+	return out, nil
 }
