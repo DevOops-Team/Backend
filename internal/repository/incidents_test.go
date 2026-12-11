@@ -94,6 +94,22 @@ func TestIncidentHoldResolutionProjection(t *testing.T) {
 	if len(rows) != 1 || rows[0].CurrentRecoveryState != "IGNORED" || rows[0].RelatedRecoveryID != "gpu349-first" {
 		t.Fatalf("unexpected projection: %+v", rows)
 	}
+
+	// collector_unhealthy is not itself VPN proof; only the explicit controller marker is.
+	if rows[0].VPNIncident {
+		t.Fatal("generic snapshot incorrectly marked VPN")
+	}
+	_, err = owner.Exec(ctx, `UPDATE data.recovery_hold_state SET snapshot=snapshot || '{"cluster":"eks-a","serviceInterruption":{"kind":"vpn","blocked":true}}'::jsonb WHERE source_event_id='gpu349-source'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err = repo.Incidents(ctx, model.IncidentQuery{JobID: "gpu349-job", Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || !rows[0].VPNIncident {
+		t.Fatalf("missing VPN marker: %+v", rows)
+	}
 	// A job-ID mismatch never assigns another job's latest state to the historical row.
 	_, err = owner.Exec(ctx, `UPDATE data.recovery_hold_state SET snapshot=jsonb_set(snapshot,'{jobId}','"different-job"') WHERE source_event_id='gpu349-source'`)
 	if err != nil {
@@ -103,7 +119,7 @@ func TestIncidentHoldResolutionProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 1 || rows[0].CurrentRecoveryState != "" {
+	if len(rows) != 1 || rows[0].CurrentRecoveryState != "" || rows[0].VPNIncident {
 		t.Fatalf("cross-job projection: %+v", rows)
 	}
 }

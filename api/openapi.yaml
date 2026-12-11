@@ -939,6 +939,7 @@ components:
         origin: { type: string, enum: [user, platform, injected, unknown] }
         category: { type: string }
         recoveryAction: { type: string, description: 복구 컨트롤러가 기록한 실제 판정 액션. 구 DB 뷰에서는 생략됨, example: RETRY_GROUP }
+        vpnIncident: { type: boolean, description: 동일 사건·작업·클러스터의 복컨 스냅샷이 명시적으로 VPN 장애로 구분한 경우에만 true }
         currentRecoveryState: { type: string, description: 원본 HOLD와 동일 사건의 확인된 종료 상태, enum: [STALE, IGNORED] }
         currentRecoveryReason: { type: string, description: 현재 종료 사유 코드 }
         relatedRecoveryId: { type: string, description: 연결된 기존 복구 사건 ID }
