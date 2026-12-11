@@ -21,3 +21,13 @@ func TestRawIncidentScopeAndProvenance(t *testing.T) {
 		}
 	}
 }
+
+func TestControllerErrorDoesNotUseClassifierRaw(t *testing.T) {
+	for _, reason := range []string{"operation_error", "api_attempts_exhausted", "operation error: CLAIMED (HTTPError)"} {
+		e := model.IncidentEvent{ID: "result", Reason: reason, Raw: json.RawMessage(`{"log_line":"unrelated fault"}`)}
+		applyIncidentRaw(&e, map[string]incidentRaw{"result": {id: "result", raw: json.RawMessage(`{"log_line":"fault"}`)}})
+		if e.RawStatus != "not_applicable" || e.Raw != nil {
+			t.Fatalf("controller error attached classifier raw: %+v", e)
+		}
+	}
+}
