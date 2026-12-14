@@ -37,9 +37,9 @@ func (s *JobService) AdminIncidents(ctx context.Context, q model.IncidentQuery) 
 	default:
 		return model.IncidentPage{}, invalid("invalid origin")
 	}
-	if q.IncludeLifecycle && q.JobID == "" && q.RecoveryID == "" {
-		return model.IncidentPage{}, invalid("lifecycle requires a job or recovery id")
-	}
+	// Admin authentication/permissions are enforced by the router. The global
+	// recovery workspace needs lifecycle records without a job/recovery filter.
+	// Repository keyset pagination still bounds every page to 100 records.
 	return s.incidentPage(ctx, q)
 }
 func (s *JobService) incidentPage(ctx context.Context, q model.IncidentQuery) (model.IncidentPage, error) {
