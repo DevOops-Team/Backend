@@ -56,7 +56,7 @@ Backend에 `OPERATOR_DATABASE_URL` Secret을 주입한다. 관리자 DSN은 런�
 
 ## 범위
 
-일반 사용자 계정은 /register → POST /api/auth/register로 생성할 수 있다. 운영자 계정·역할 변경은 CLI로만 처리한다. 계정별 학습 데이터 분리·학습 API 로그인 강제는 포함하지 않는다. 기존 공개 학습 경로의 정책은 유지한다. HTTP 입력의 role은 권한에 사용하지 않으며, 역할 변경은 version 증가로 기존 세션을 무효화한다. Frontend의 새 역할 UI 전에 Backend와 DB CHECK 마이그레이션을 적용한다. 구버전 Backend는 operator-session 경로가 없어 새 nginx가 관리자 페이지를 안전하게 차단할 수 있으므로 Backend 먼저 배포한다.
+일반 사용자 계정은 /register → POST /api/auth/register로 생성할 수 있다. 운영자 계정·운영자 추가·역할 변경은 root 전용 사용자 관리 API 또는 관리 CLI로 처리한다. 계정별 학습 데이터 분리·학습 API 로그인 강제는 포함하지 않는다. 기존 공개 학습 경로의 정책은 유지한다. HTTP 입력의 role은 권한에 사용하지 않으며, 역할 변경은 version 증가로 기존 세션을 무효화한다. Frontend의 새 역할 UI 전에 Backend와 DB CHECK 마이그레이션을 적용한다. 구버전 Backend는 operator-session 경로가 없어 새 nginx가 관리자 페이지를 안전하게 차단할 수 있으므로 Backend 먼저 배포한다.
 
 
 ## 간단 회원가입
@@ -65,4 +65,37 @@ Backend에 `OPERATOR_DATABASE_URL` Secret을 주입한다. 관리자 DSN은 런�
 - 서버는 같은 Origin만 허용하고 알 수 없는 필드(예: role)는 거부한다. 항상 user 역할이며 기존 아이디는 409로 끝내고 비밀번호·역할·세션을 변경하지 않는다.
 - bcrypt cost 12 해시만 저장한다. 복제본당 동시 해시 두 건을 초과하면 429와 Retry-After를 반환한다.
 - 201 응답 뒤 로그인한다. 회원가입은 세션을 발급하지 않고 비밀번호·토큰을 응답하지 않는다.
-- 배포 전 관리자 CLI의 Migrate 실행으로 role 기본값을 user로 갱신하고 위 INSERT(username,password_hash) 권한을 런타임 역할에 부여한다. role 열 INSERT·UPDATE 권한과 관리자 DSN은 런타임에 부여하지 않는다. 기본값이 user가 아니면 가입 트랜잭션을 롤백한다.
+- 배포 전 관리자 CLI의 Migrate 실행으로 role 기본값을 user로 갱신하고 위 INSERT(username,password_hash) 권한을 런타임 역할에 부여한다. role·permission 변경에 필요한 최소 열 권한만 런타임 역할에 부여한다. is_root 쓰기 권한과 관리자 DSN은 런타임에 부여하지 않는다. 기본값이 user가 아니면 가입 트랜잭션을 롤백한다.
+
+
+## root 및 하위 운영자 권한
+
+로그인 role은 기존 `user/operator`를 유지한다. `isRoot=true`는 DB에서 검증한 최상위 권한이며, 사용자명이나 브라우저의 role/root 입력으로 만들지 않는다. 기존의 활성 `admin/operator`만 마이그레이션에서 root로 승격한다. 비밀번호는 변경하지 않는다. 같은 이름의 일반 사용자나 비활성 계정은 자동 승격하지 않는다.
+
+- root(`admin`): 운영 기능과 사용자·하위 운영자의 생성, 역할·권한·활성 상태 변경. root 자신은 HTTP에서 강등·비활성화할 수 없다.
+- 하위 운영자 `read`: `/api/admin/*` 조회.
+- 하위 운영자 `write`: 조회 + POST/PUT/PATCH 조치·수정.
+- 하위 운영자 `all`: write + DELETE. **all도 사용자 계정·권한 변경은 불가**.
+- 일반 사용자 `user`: 관리자 API 불가. 기존 일반 학습 API 정책·학습 작업 소유권 모델은 이번 변경에서 바꾸지 않는다.
+
+기존 하위 운영자의 기본 권한은 read다. 필요한 권한을 root가 명시적으로 지정한다. 계정 변경은 version CAS와 root 행 재검증을 한 트랜잭션에서 처리한다. 변경된 계정의 세션을 삭제하고 version을 증가시킨다. HTTP 변경 이력은 account_audit에 남기며 비밀번호/해시는 기록하지 않는다.
+
+### 배포 전 1회 (관리 DB 접속이 가능한 master1 등)
+
+`OPERATOR_ADMIN_DATABASE_URL`에는 기존 관리자 접속 문자열을 주입한다. `backend_auth`는 **예시**이므로 실제 OPERATOR_DATABASE_URL의 비관리 런타임 DB 역할명으로 바꾼다. 런타임에 관리자 DSN을 주입하지 않는다.
+
+```sh
+go run ./cmd/operator-admin --migrate --runtime-role backend_auth
+```
+
+이 단계가 기존 admin 세션을 무효화할 수 있으므로 다시 로그인한다. 마이그레이션·열 권한 반영 → Backend 배포 → Frontend 배포 순이다. 새 스키마가 없으면 로그인은 503으로 안전하게 실패한다. data 스키마와 backend_ro는 변경하지 않는다.
+
+### 요청한 하위 계정 1회 등록
+
+```sh
+go run ./cmd/operator-admin --create-only --role operator --permission all admin_songyi
+```
+
+Password/Confirm password에 요청한 비밀번호를 숨김 입력한다. 이 명령은 기존 admin_songyi를 덮어쓰거나 비밀번호를 초기화하지 않는다. bcrypt 해시만 DB에 저장한다. 비밀번호를 명령행·Git·PR·스크립트에 넣지 않는다. 배포 후 root 로그인 → 사용자 관리 → 계정 추가에서도 같은 작업을 할 수 있다.
+
+코드 머지만으로 운영 DB 계정이 만들어지는 것은 아니다. 1회 마이그레이션·런타임 GRANT와 계정 등록 실행 결과를 별도로 확인한다.

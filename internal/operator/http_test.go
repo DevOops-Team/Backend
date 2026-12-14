@@ -33,7 +33,7 @@ func (s *memoryStore) Resolve(_ context.Context, token string) (Identity, error)
 		if role == "" {
 			role = "operator"
 		}
-		return Identity{Username: "admin", Role: role}, nil
+		return Identity{Username: "admin", Role: role, Permission: "all"}, nil
 	}
 	return Identity{}, ErrCredentials
 }

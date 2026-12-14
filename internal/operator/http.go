@@ -14,6 +14,7 @@ import (
 const CookieName = "devoops_operator"
 const IdentityKey = "operator.username"
 const RoleKey = "auth.role"
+const PrincipalKey = "auth.principal"
 
 var usernamePattern = regexp.MustCompile(`^[A-Za-z0-9_.@-]{1,64}$`)
 
@@ -59,6 +60,7 @@ func (a Auth) identify(c *gin.Context) bool {
 	}
 	c.Set(IdentityKey, user.Username)
 	c.Set(RoleKey, user.Role)
+	c.Set(PrincipalKey, user)
 	return true
 }
 func (a Auth) Protect(c *gin.Context) {
@@ -67,6 +69,11 @@ func (a Auth) Protect(c *gin.Context) {
 	}
 	if c.GetString(RoleKey) != "operator" {
 		c.AbortWithStatusJSON(403, gin.H{"code": "OPERATOR_REQUIRED", "error": "operator role required"})
+		return
+	}
+	principal, _ := c.Get(PrincipalKey)
+	if !principal.(Identity).Allows(c.Request.Method) {
+		c.AbortWithStatusJSON(403, gin.H{"code": "OPERATOR_PERMISSION_REQUIRED", "error": "이 운영자 권한으로는 해당 요청을 실행할 수 없습니다."})
 		return
 	}
 	if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead && !a.origin(c) {
@@ -124,7 +131,8 @@ func (a Auth) Login(c *gin.Context) {
 }
 func (a Auth) Session(c *gin.Context) {
 	if a.identify(c) {
-		c.JSON(200, gin.H{"username": c.GetString(IdentityKey), "role": c.GetString(RoleKey)})
+		principal, _ := c.Get(PrincipalKey)
+		c.JSON(200, principal)
 	}
 }
 
@@ -137,7 +145,8 @@ func (a Auth) OperatorSession(c *gin.Context) {
 		c.AbortWithStatusJSON(403, gin.H{"code": "OPERATOR_REQUIRED"})
 		return
 	}
-	c.JSON(200, gin.H{"username": c.GetString(IdentityKey), "role": "operator"})
+	principal, _ := c.Get(PrincipalKey)
+	c.JSON(200, principal)
 }
 func (a Auth) Logout(c *gin.Context) {
 	a.noStore(c)
