@@ -744,7 +744,7 @@ paths:
       security: [{ OperatorSession: [] }]
       operationId: getAdminIncidents
       summary: 전체 장애·복구 사건 및 작업별 실행 흐름
-      description: 작업 미연결 사건도 포함한다. includeLifecycle=true는 jobId 또는 recoveryId가 필요하며 동일 작업의 전체 세대를 세대 번호와 함께 반환한다. 서로 다른 작업을 노드·시간만으로 연결하지 않는다. DB 미설정·마이그레이션 누락은 오류다.
+      description: 작업 미연결 사건도 포함한다. includeLifecycle=true는 전체 관리자 기록에 학습 제출·배치·종료 이력을 포함한다. jobId 또는 recoveryId는 선택 필터이며 생략하면 모든 작업의 기록을 최신순으로 페이지 조회한다. 작업별 조회는 전체 세대를 세대 번호와 함께 반환한다. 서로 다른 작업을 노드·시간만으로 연결하지 않는다. DB 미설정·마이그레이션 누락은 오류다.
       parameters:
         - $ref: "#/components/parameters/IncidentCursor"
         - name: jobId
@@ -899,6 +899,32 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    RecoveryReference:
+      type: object
+      properties:
+        id: { type: string }
+        jobId: { type: string }
+        sourceEventId: { type: string }
+        sourceCategory: { type: string }
+        source: { type: string }
+        state: { type: string }
+        stage: { type: string }
+        reason: { type: string }
+        relocationRequest: { type: string }
+        sourceGeneration: { type: integer }
+        generation: { type: integer }
+        cluster: { type: string }
+    RecoveryContext:
+      type: object
+      properties:
+        observedAt: { type: string, format: date-time }
+        currentOwnerId: { type: string }
+        currentOwnerStatus: { type: string, enum: [available, unavailable, not_found, no_current_owner, identity_mismatch, changed] }
+        currentOwner: { $ref: "#/components/schemas/RecoveryReference" }
+        relatedStatus: { type: string, enum: [available, unavailable, not_found, not_recorded, identity_mismatch] }
+        relatedRecoveryId: { type: string }
+        relatedRecovery: { $ref: "#/components/schemas/RecoveryReference" }
+        linkSource: { type: string }
     ManagedAccount:
       type: object
       required: [username, role, permission, isRoot, disabled, version]
@@ -912,6 +938,8 @@ components:
     AdminHoldStatus:
       type: object
       properties:
+        relatedEventId: { type: string, description: Controller-projected explicit recovery link }
+        recoveryContext: { $ref: "#/components/schemas/RecoveryContext" }
         initFailureSourceEventId: { type: string, description: 검증된 init 오류 근거의 원본 사건 ID }
         initFailureCode: { type: string, description: 원문 오류 대신 복컨이 분류한 init 실패 표시용 코드 }
         stateVersion: { type: integer }

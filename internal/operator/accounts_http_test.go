@@ -146,3 +146,12 @@ func TestPermissionChangeUsesVersionAndDoesNotLeakCredentials(t *testing.T) {
 		t.Fatal("private session version exposed")
 	}
 }
+
+func TestRootAllowsEveryOperationMethod(t *testing.T) {
+	root := Identity{Username: "admin", Role: "operator", Permission: "all", IsRoot: true, Version: 1}
+	for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
+		if !root.Allows(method) {
+			t.Fatalf("root denied %s", method)
+		}
+	}
+}

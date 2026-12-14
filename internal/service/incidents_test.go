@@ -58,3 +58,12 @@ func TestRawOnlyReturnedThroughAdminService(t *testing.T) {
 		t.Fatal(page)
 	}
 }
+
+func TestAdminGlobalLifecycleHistoryDoesNotRequireAJobFilter(t *testing.T) {
+	var got model.IncidentQuery
+	s := NewJobService(Config{}, Deps{Records: incidentRecords{got: &got}})
+	page, err := s.AdminIncidents(t.Context(), model.IncidentQuery{IncludeLifecycle: true})
+	if err != nil || !got.IncludeLifecycle || !got.IncludeRaw || got.JobID != "" || got.RecoveryID != "" || got.Limit != incidentPageSize+1 || page.Items == nil {
+		t.Fatalf("query %+v page %+v error %v", got, page, err)
+	}
+}

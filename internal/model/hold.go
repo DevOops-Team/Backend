@@ -21,6 +21,8 @@ type HoldInterruption struct {
 }
 
 type HoldStatus struct {
+	RelatedEventID           string             `json:"relatedEventId,omitempty"`
+	RecoveryContext          *RecoveryContext   `json:"recoveryContext,omitempty"`
 	OperationError           *OperationError    `json:"operationError,omitempty"`
 	InitFailureSourceEventID string             `json:"initFailureSourceEventId,omitempty"`
 	InitFailureCode          string             `json:"initFailureCode,omitempty"`
