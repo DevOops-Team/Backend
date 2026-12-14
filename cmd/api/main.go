@@ -107,7 +107,7 @@ func run() error {
 
 	var holds handler.HoldControl
 	if cfg.HoldControlsEnabled {
-		holds = handler.HoldControl{Service: repository.NewHolds(records, lifecycle, cfg.HoldEvidenceTopic, cfg.HoldOperatorToken),
+		holds = handler.HoldControl{Diagnostics: repository.NewRecoveryDiagnostics(db, cfg.FencingTable, cfg.RecoveryTable), Service: repository.NewHolds(records, lifecycle, cfg.HoldEvidenceTopic, cfg.HoldOperatorToken),
 			Token: cfg.HoldOperatorToken, Actor: cfg.HoldOperatorActor}
 	}
 

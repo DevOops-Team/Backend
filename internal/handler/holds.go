@@ -20,10 +20,15 @@ type HoldService interface {
 	Request(context.Context, string, string, model.HoldRequest) (*model.HoldRequestStatus, error)
 }
 
+type HoldDiagnostics interface {
+	Read(context.Context, model.HoldStatus) model.RecoveryContext
+}
+
 type HoldControl struct {
-	Service HoldService
-	Token   string
-	Actor   string
+	Diagnostics HoldDiagnostics
+	Service     HoldService
+	Token       string
+	Actor       string
 }
 
 var (
@@ -54,6 +59,10 @@ func (h HoldControl) get(c *gin.Context) {
 	if err != nil {
 		holdError(c, err)
 		return
+	}
+	if h.Diagnostics != nil {
+		diagnostics := h.Diagnostics.Read(c.Request.Context(), s)
+		s.RecoveryContext = &diagnostics
 	}
 	c.JSON(http.StatusOK, s)
 }

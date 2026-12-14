@@ -16,6 +16,7 @@ type Config struct {
 	AllowedOrigin string // ALLOWED_ORIGIN: the frontend, the only CORS origin
 	Region        string // AWS_REGION
 	Bucket        string // S3_BUCKET (required): the checkpoint bucket (ADR-14: one bucket for code, datasets, jobs)
+	RecoveryTable string // RECOVERY_TABLE: read-only recovery diagnostics
 	FencingTable  string // FENCING_TABLE: generation · owner · approved checkpoint (ADR-6)
 	// KAFKA_BOOTSTRAP: brokers for job.lifecycle ("host:port,..."): the backend publishes job.submitted.
 	// Empty = no events (local runs). Also passed to the ckpt-sidecar in the JobSet.
@@ -58,6 +59,7 @@ func Load(getenv func(string) string) (Config, error) {
 		AllowedOrigin:       get("ALLOWED_ORIGIN", "http://localhost:5173"),
 		Region:              get("AWS_REGION", "us-east-2"),
 		Bucket:              getenv("S3_BUCKET"),
+		RecoveryTable:       get("RECOVERY_TABLE", "devoops-prod-recovery"),
 		FencingTable:        get("FENCING_TABLE", "devoops-prod-fencing"),
 		KafkaBootstrap:      getenv("KAFKA_BOOTSTRAP"),
 		HoldControlsEnabled: get("HOLD_CONTROL_ENABLED", "false") == "true",

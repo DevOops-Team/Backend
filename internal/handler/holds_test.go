@@ -80,3 +80,31 @@ func TestVPNRecheckUsesExistingAdminRouteAndSessionIdentity(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+type diagnosticTestReader struct{ calls int }
+
+func (d *diagnosticTestReader) Read(_ context.Context, s model.HoldStatus) model.RecoveryContext {
+	d.calls++
+	return model.RecoveryContext{CurrentOwnerStatus: "no_current_owner", RelatedStatus: "not_recorded", ObservedAt: "2026-12-14T00:00:00Z"}
+}
+func TestHoldDiagnosticsAreOperatorReadOnly(t *testing.T) {
+	const token = "test-operator-key-with-enough-bytes"
+	diagnostics := &diagnosticTestReader{}
+	r := NewRouterWithOperator(nil, "", HoldControl{Service: &holdTestService{}, Actor: "operator", Token: token, Diagnostics: diagnostics}, testOperator())
+	req := httptest.NewRequest(http.MethodGet, "/api/admin/holds/original", nil)
+	denied := httptest.NewRecorder()
+	r.ServeHTTP(denied, req)
+	if denied.Code != 401 || diagnostics.calls != 0 {
+		t.Fatalf("unauthorized diagnostics: %d / %d", denied.Code, diagnostics.calls)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/api/admin/holds/original", nil)
+	authorize(req)
+	allowed := httptest.NewRecorder()
+	r.ServeHTTP(allowed, req)
+	if allowed.Code != 200 || diagnostics.calls != 1 || !strings.Contains(allowed.Body.String(), `"currentOwnerStatus":"no_current_owner"`) {
+		t.Fatalf("diagnostics response: %d %s", allowed.Code, allowed.Body.String())
+	}
+	if allowed.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("diagnostic data must not be cached")
+	}
+}

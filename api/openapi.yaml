@@ -899,6 +899,32 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    RecoveryReference:
+      type: object
+      properties:
+        id: { type: string }
+        jobId: { type: string }
+        sourceEventId: { type: string }
+        sourceCategory: { type: string }
+        source: { type: string }
+        state: { type: string }
+        stage: { type: string }
+        reason: { type: string }
+        relocationRequest: { type: string }
+        sourceGeneration: { type: integer }
+        generation: { type: integer }
+        cluster: { type: string }
+    RecoveryContext:
+      type: object
+      properties:
+        observedAt: { type: string, format: date-time }
+        currentOwnerId: { type: string }
+        currentOwnerStatus: { type: string, enum: [available, unavailable, not_found, no_current_owner, identity_mismatch, changed] }
+        currentOwner: { $ref: "#/components/schemas/RecoveryReference" }
+        relatedStatus: { type: string, enum: [available, unavailable, not_found, not_recorded, identity_mismatch] }
+        relatedRecoveryId: { type: string }
+        relatedRecovery: { $ref: "#/components/schemas/RecoveryReference" }
+        linkSource: { type: string }
     ManagedAccount:
       type: object
       required: [username, role, permission, isRoot, disabled, version]
@@ -912,6 +938,8 @@ components:
     AdminHoldStatus:
       type: object
       properties:
+        relatedEventId: { type: string, description: Controller-projected explicit recovery link }
+        recoveryContext: { $ref: "#/components/schemas/RecoveryContext" }
         initFailureSourceEventId: { type: string, description: 검증된 init 오류 근거의 원본 사건 ID }
         initFailureCode: { type: string, description: 원문 오류 대신 복컨이 분류한 init 실패 표시용 코드 }
         stateVersion: { type: integer }
