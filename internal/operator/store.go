@@ -27,12 +27,16 @@ var ErrAccountExists = errors.New("username already exists")
 var ErrRegistrationInput = errors.New("invalid registration input")
 
 type Identity struct {
-	Username string `json:"username"`
-	Role     string `json:"role"`
+	Username   string `json:"username"`
+	Role       string `json:"role"`
+	Permission string `json:"permission,omitempty"`
+	IsRoot     bool   `json:"isRoot"`
+	Version    int64  `json:"-"`
 }
 
 func (u Identity) Valid() bool {
-	return usernamePattern.MatchString(u.Username) && (u.Role == "user" || u.Role == "operator")
+	return usernamePattern.MatchString(u.Username) && (u.Role == "user" || u.Role == "operator") &&
+		(u.Permission == "" || validPermission(u.Permission)) && (!u.IsRoot || (u.Username == "admin" && u.Role == "operator" && u.Permission == "all"))
 }
 
 type Store interface {
@@ -122,8 +126,8 @@ var dummyHash = func() []byte {
 
 func (p *Postgres) Resolve(ctx context.Context, token string) (Identity, error) {
 	var user Identity
-	err := p.pool.QueryRow(ctx, `SELECT u.username,u.role FROM service_auth.sessions s JOIN service_auth.users u USING(username)
- WHERE s.token_hash=$1 AND s.expires_at>now() AND s.user_version=u.version AND NOT u.disabled AND u.role IN ('user','operator')`, tokenHash(token)).Scan(&user.Username, &user.Role)
+	err := p.pool.QueryRow(ctx, `SELECT u.username,u.role,u.permission,u.is_root,u.version FROM service_auth.sessions s JOIN service_auth.users u USING(username)
+ WHERE s.token_hash=$1 AND s.expires_at>now() AND s.user_version=u.version AND NOT u.disabled AND u.role IN ('user','operator')`, tokenHash(token)).Scan(&user.Username, &user.Role, &user.Permission, &user.IsRoot, &user.Version)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Identity{}, ErrCredentials
 	}
@@ -140,23 +144,63 @@ func (p *Postgres) Provision(ctx context.Context, username, password string) err
 }
 
 func (p *Postgres) ProvisionRole(ctx context.Context, username, password, role string) error {
+	return p.ProvisionAccess(ctx, username, password, role, "read")
+}
+
+func (p *Postgres) ProvisionAccess(ctx context.Context, username, password, role, permission string) error {
 	if !(Identity{Username: username, Role: role}).Valid() || len(password) < 8 || len(password) > 72 {
 		return errors.New("invalid account or role")
+	}
+	if !validAccount(role, permission) {
+		return ErrAccountInput
+	}
+	root := username == "admin" && role == "operator"
+	if root {
+		permission = "all"
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), 12)
 	if err != nil {
 		return err
 	}
-	_, err = p.pool.Exec(ctx, `INSERT INTO service_auth.users(username,password_hash,role) VALUES($1,$2,$3)
- ON CONFLICT(username) DO UPDATE SET password_hash=EXCLUDED.password_hash,role=EXCLUDED.role,disabled=false,failed_attempts=0,locked_until=NULL,version=service_auth.users.version+1`, username, string(hash), role)
+	_, err = p.pool.Exec(ctx, `INSERT INTO service_auth.users(username,password_hash,role,permission,is_root) VALUES($1,$2,$3,$4,$5)
+ ON CONFLICT(username) DO UPDATE SET password_hash=EXCLUDED.password_hash,role=EXCLUDED.role,permission=EXCLUDED.permission,is_root=EXCLUDED.is_root,disabled=false,failed_attempts=0,locked_until=NULL,version=service_auth.users.version+1`, username, string(hash), role, permission, root)
 	return err
 }
 func (p *Postgres) Migrate(ctx context.Context) error { _, err := p.pool.Exec(ctx, Schema); return err }
 
+// Administrative bootstrap only. Never silently reset a pre-existing account.
+func (p *Postgres) ProvisionNewAccount(ctx context.Context, username, password, role, permission string) error {
+	if username == "admin" || !validRegistration(username, password) || !validAccount(role, permission) {
+		return ErrAccountInput
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), 12)
+	if err != nil {
+		return err
+	}
+	tag, err := p.pool.Exec(ctx, `INSERT INTO service_auth.users(username,password_hash,role,permission) VALUES($1,$2,$3,$4) ON CONFLICT(username) DO NOTHING`, username, string(hash), role, permission)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrAccountExists
+	}
+	return nil
+}
+
 // SeedInitial creates the requested initial operator once and never overwrites an account.
 func (p *Postgres) SeedInitial(ctx context.Context) error {
 	_, err := p.pool.Exec(ctx, initialAccount)
-	return err
+	if err != nil {
+		return err
+	}
+	var root bool
+	if err = p.pool.QueryRow(ctx, `SELECT is_root AND role='operator' AND permission='all' AND NOT disabled FROM service_auth.users WHERE username='admin'`).Scan(&root); err != nil {
+		return err
+	}
+	if !root {
+		return errors.New("existing admin account is not an active root; administrative verification is required")
+	}
+	return nil
 }
 
 func validRegistration(username, password string) bool {

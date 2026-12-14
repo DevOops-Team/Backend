@@ -60,6 +60,9 @@ func NewRouterWithOperator(jobs JobService, allowedOrigin string, holds HoldCont
 	r.GET("/api/auth/session", auth.Session)
 	r.GET("/api/auth/operator-session", auth.OperatorSession)
 	r.POST("/api/auth/logout", auth.Logout)
+	r.GET("/api/admin/users", auth.ListAccounts)
+	r.POST("/api/admin/users", auth.CreateManagedAccount)
+	r.PATCH("/api/admin/users/:username", auth.UpdateManagedAccount)
 	h := &jobHandler{jobs: jobs}
 	r.GET("/healthz", healthz)
 	r.GET("/api/service-status", serviceStatus(statusSources))

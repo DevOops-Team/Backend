@@ -20,11 +20,21 @@ func run() error {
 	flags := flag.NewFlagSet("operator-admin", flag.ContinueOnError)
 	initialFlag := flags.Bool("initial", false, "seed initial operator")
 	role := flags.String("role", "operator", "account role: user or operator")
+	permission := flags.String("permission", "read", "operator permission: read, write or all")
+	migrateOnly := flags.Bool("migrate", false, "only apply auth schema migration")
+	createOnly := flags.Bool("create-only", false, "create one account without resetting an existing account")
+	runtimeRole := flags.String("runtime-role", "", "grant account-management privileges to a non-administrative runtime DB role")
 	if err := flags.Parse(os.Args[1:]); err != nil {
 		return err
 	}
 	if *role != "user" && *role != "operator" {
 		return fmt.Errorf("role must be user or operator")
+	}
+	if *permission != "read" && *permission != "write" && *permission != "all" {
+		return fmt.Errorf("permission must be read, write or all")
+	}
+	if (*migrateOnly && (*initialFlag || *createOnly)) || (*initialFlag && *createOnly) {
+		return fmt.Errorf("--migrate, --initial and --create-only are mutually exclusive")
 	}
 	initial := *initialFlag
 	if initial && (*role != "operator" || flags.NArg() != 0) {
@@ -35,7 +45,7 @@ func run() error {
 	}
 	user := "admin"
 	var password []byte
-	if !initial {
+	if !initial && !*migrateOnly {
 		if flags.NArg() == 1 {
 			user = flags.Arg(0)
 		}
@@ -71,10 +81,25 @@ func run() error {
 	if err = db.Migrate(ctx); err != nil {
 		return err
 	}
+	if *runtimeRole != "" {
+		if err = db.GrantAccountRuntime(ctx, *runtimeRole); err != nil {
+			return err
+		}
+	}
+	if *migrateOnly {
+		return nil
+	}
 	if initial {
 		return db.SeedInitial(ctx)
 	}
-	if err = db.ProvisionRole(ctx, user, string(password), *role); err != nil {
+	if *createOnly {
+		if err = db.ProvisionNewAccount(ctx, user, string(password), *role, *permission); err != nil {
+			return err
+		}
+		fmt.Fprintln(os.Stdout, "Account created; existing accounts were not overwritten.")
+		return nil
+	}
+	if err = db.ProvisionAccess(ctx, user, string(password), *role, *permission); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stdout, "Account saved; previous sessions invalidated.")

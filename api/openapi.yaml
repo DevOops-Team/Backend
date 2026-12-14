@@ -171,6 +171,97 @@ paths:
         '204':
           description: Session revoked and cookie cleared
 
+  /api/admin/users:
+    get:
+      tags: [admin]
+      operationId: listManagedAccounts
+      security: [{ OperatorSession: [] }]
+      summary: List regular users and operators without credentials
+      parameters:
+        - in: query
+          name: cursor
+          schema: { type: string, maxLength: 64 }
+      responses:
+        '200':
+          description: Up to 100 accounts, nextCursor, server-verified viewer and canManage (root only)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ManagedAccount' } }
+                  nextCursor: { type: string }
+                  canManage: { type: boolean }
+        '401': { description: Session required }
+        '403': { description: Operator role required }
+        '503': { description: Account store unavailable }
+    post:
+      tags: [admin]
+      operationId: createManagedAccount
+      security: [{ OperatorSession: [] }]
+      summary: Root creates a regular user or subordinate operator
+      description: Same-origin root only. No isRoot input is accepted. Password is bcrypt hashed and never returned. Existing accounts are not overwritten.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [username, password, role, permission]
+              properties:
+                username: { type: string, pattern: '^[A-Za-z0-9_.@-]{1,64}$' }
+                password: { type: string, format: password, minLength: 8, maxLength: 72 }
+                role: { type: string, enum: [user, operator] }
+                permission: { type: string, enum: [read, write, all] }
+      responses:
+        '201':
+          description: Account created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ManagedAccount' }
+        '400': { description: Invalid fields or protected root account }
+        '401': { description: Session required }
+        '403': { description: Root and same-origin required }
+        '409': { description: Account already exists }
+        '429': { description: Account creation busy }
+        '503': { description: Account store unavailable }
+  /api/admin/users/{username}:
+    patch:
+      tags: [admin]
+      operationId: updateManagedAccount
+      security: [{ OperatorSession: [] }]
+      summary: Root changes role, permission or enabled status and revokes prior sessions
+      description: Root cannot be edited through this endpoint. Version is compared atomically. Regular users use read as a placeholder and have no admin access. write permits reads and POST/PUT/PATCH admin operations, all also permits DELETE. Neither grants account management.
+      parameters:
+        - in: path
+          name: username
+          required: true
+          schema: { type: string, pattern: '^[A-Za-z0-9_.@-]{1,64}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, role, permission, disabled]
+              properties:
+                version: { type: integer, minimum: 1 }
+                role: { type: string, enum: [user, operator] }
+                permission: { type: string, enum: [read, write, all] }
+                disabled: { type: boolean }
+      responses:
+        '200':
+          description: Account changed, old sessions invalidated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ManagedAccount' }
+        '400': { description: Invalid fields or protected root account }
+        '401': { description: Session required }
+        '403': { description: Root and same-origin required }
+        '409': { description: Version conflict or account missing }
+        '503': { description: Account store unavailable }
   /api/admin/gpus:
     get:
       tags: [admin]
@@ -808,6 +899,16 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    ManagedAccount:
+      type: object
+      required: [username, role, permission, isRoot, disabled, version]
+      properties:
+        username: { type: string }
+        role: { type: string, enum: [user, operator] }
+        permission: { type: string, enum: [read, write, all] }
+        isRoot: { type: boolean }
+        disabled: { type: boolean }
+        version: { type: integer, minimum: 1 }
     AdminHoldStatus:
       type: object
       properties:
