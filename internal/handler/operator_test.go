@@ -17,7 +17,7 @@ func (operatorTestStore) Login(context.Context, string, string) (string, error) 
 }
 func (operatorTestStore) Resolve(_ context.Context, token string) (operator.Identity, error) {
 	if token == strings.Repeat("a", 64) {
-		return operator.Identity{Username: "admin", Role: "operator"}, nil
+		return operator.Identity{Username: "admin", Role: "operator", Permission: "all"}, nil
 	}
 	return operator.Identity{}, operator.ErrCredentials
 }
