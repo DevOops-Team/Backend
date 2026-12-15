@@ -209,3 +209,21 @@ func TestReadOnlyRecheckCanBeOfferedDuringRepairBarrier(t *testing.T) {
 		t.Fatal(s, err)
 	}
 }
+
+func TestOriginalTemplateRepairRequiresControllerSnapshotPermission(t *testing.T) {
+	h, p, k, in := holdFixture()
+	p.state.ReasonCode = "original_jobset_missing"
+	in.ReasonCode = p.state.ReasonCode
+	in.Note = "Original JobSet URI restored from the verified registration"
+	s, err := h.Get(context.Background(), "original")
+	if err != nil || len(s.AvailableActions) != 1 || s.AvailableActions[0] != model.HoldAfterRepair {
+		t.Fatal(s, err)
+	}
+	if _, err = h.Request(context.Background(), "original", "operator", in); err != nil || len(k.bodies) != 1 {
+		t.Fatal(err)
+	}
+	p.state.AvailableActions = []string{model.HoldFault}
+	if _, err = h.Request(context.Background(), "original", "operator", in); !errors.Is(err, ErrHoldChanged) || len(k.bodies) != 1 {
+		t.Fatal("repair bypassed controller barrier", err)
+	}
+}

@@ -90,7 +90,7 @@ func holdAction(reason string) string {
 	case "old_placement_mismatch", "unclassified_job_failure":
 		return model.HoldFault
 	case "init_non_transient_failure", "config_mismatch", "registration_missing", "api_attempts_exhausted", "operation_error",
-		"straggler_capacity_insufficient", "straggler_capacity_unknown", "stage_timeout":
+		"straggler_capacity_insufficient", "straggler_capacity_unknown", "stage_timeout", "original_jobset_missing":
 		return model.HoldAfterRepair
 	default:
 		return model.HoldFault
