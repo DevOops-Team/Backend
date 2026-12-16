@@ -13,12 +13,8 @@ import (
 	"github.com/DevOops-Team/Backend/internal/model"
 )
 
-// Stop ends a queued or running job at the user's request (GPU-204). The JobSets get the stop annotations
-// and are deleted; the job watcher (Data) then reports job.cancelled and the collector records the end, so
-// the job shows STOPPING until the data database says CANCELLED. The job stays listed (gone below).
-//
-// A recovering job is refused: the relocator is about to create its next generation from jobset.json and
-// would bring it back. A job that already stops is accepted again (nothing to do), a finished one is not.
+// Stop persists intent before deleting the current JobSets. The recovery controller
+// observes the same fence and cancels any relocation that already owns the job.
 func (s *JobService) Stop(ctx context.Context, id string) error {
 	if !validJobID.MatchString(id) {
 		return invalid("invalid job id")
@@ -32,23 +28,24 @@ func (s *JobService) Stop(ctx context.Context, id string) error {
 		return notFound("job not found")
 	}
 	switch st := jobs[i].Status; st {
-	case model.StatusQueued, model.StatusAdmitted, model.StatusRunning:
-	case model.StatusStopping:
-		return nil
-	case model.StatusRecovering:
-		return &Error{Kind: KindConflict, Code: "RECOVERING",
-			Msg: "the job is being moved to another worker; stop it once it runs again"}
+	case model.StatusQueued, model.StatusAdmitted, model.StatusRunning, model.StatusRecovering, model.StatusStopping:
 	default:
 		return alreadyEnded(st)
 	}
-
 	at := s.cfg.Now()
-	stopped, err := s.sched.Stop(ctx, id, at)
+	throughGeneration, err := s.fencing.RequestStop(ctx, id, jobs[i].Generation, at)
+	if err != nil {
+		if errors.Is(err, model.ErrGenerationMoved) || errors.Is(err, model.ErrNotFound) {
+			return &Error{Kind: KindConflict, Code: "GENERATION_MOVED", Msg: "the execution changed; refresh before stopping it"}
+		}
+		return upstream("store user stop intent", err)
+	}
+	stopped, err := s.sched.Stop(ctx, id, throughGeneration, at)
 	if err != nil {
 		return upstream("stop JobSets", err)
 	}
 	if len(stopped) == 0 {
-		return alreadyEnded(jobs[i].Status) // it ended between the list and the stop
+		return nil // A recovery may be between JobSets; its shared stop intent is durable.
 	}
 	slog.Info("job stopped", "id", id, "jobsets", stopped)
 	t := at.UTC().Truncate(time.Millisecond)

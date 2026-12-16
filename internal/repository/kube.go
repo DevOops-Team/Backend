@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -117,7 +119,7 @@ func (c *Kube) Delete(ctx context.Context, jobID string) error {
 // way as Delete. The delete is pinned to the annotated object's UID: a JobSet recreated under the same name in
 // between is left alone. The stop happens at the delete; the workers' pods go with the Workload.
 // It returns the names of the JobSets it stopped (none when the job has nothing left to stop).
-func (c *Kube) Stop(ctx context.Context, jobID string, requestedAt time.Time) ([]string, error) {
+func (c *Kube) Stop(ctx context.Context, jobID string, throughGeneration int, requestedAt time.Time) ([]string, error) {
 	res := c.dyn.Resource(JobSetGVR).Namespace(c.namespace)
 	l, err := res.List(ctx, metav1.ListOptions{LabelSelector: model.JobIDLabel + "=" + jobID})
 	if err != nil {
@@ -134,6 +136,10 @@ func (c *Kube) Stop(ctx context.Context, jobID string, requestedAt time.Time) ([
 	var stopped []string
 	for i := range l.Items {
 		js := &l.Items[i]
+		generation, err := strconv.Atoi(strings.TrimPrefix(js.GetName(), "job-"+jobID+"-g"))
+		if err != nil || generation < 1 || generation > throughGeneration || js.GetName() != model.JobSetName(jobID, generation) {
+			continue
+		}
 		if done, _ := conditionOf(js, "Completed"); done {
 			continue
 		}
@@ -151,7 +157,7 @@ func (c *Kube) Stop(ctx context.Context, jobID string, requestedAt time.Time) ([
 			}
 		}
 		uid := js.GetUID()
-		err := res.Delete(ctx, name, metav1.DeleteOptions{PropagationPolicy: &background,
+		err = res.Delete(ctx, name, metav1.DeleteOptions{PropagationPolicy: &background,
 			Preconditions: &metav1.Preconditions{UID: &uid}})
 		if err != nil && !apierrors.IsNotFound(err) {
 			return stopped, fmt.Errorf("delete jobset %s: %w", name, err)

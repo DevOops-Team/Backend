@@ -452,21 +452,21 @@ paths:
       summary: 학습 중단 (사용자 요청)
       operationId: stopJob
       description: |
-        대기 · 입장 · 실행 중(QUEUED · ADMITTED · RUNNING)인 작업을 멈춘다. 끝나지 않은 JobSet마다 주석
-        `devoops/stop-reason: user` · `devoops/stop-requested-at`(RFC 3339 UTC)을 단 뒤 지운다(Background 전파 →
-        Workload · Job · 워커 쪽 복사본 정리). 감시기가 이 주석을 보고 `job.cancelled`를 보내면 데이터 DB 상태가
-        CANCELLED가 되고, 그 전까지 작업 상태는 STOPPING이다. JobSet이 없어도 작업은 목록에 남는다(S3 `code/<id>/jobset.json` +
-        데이터 DB). 이미 STOPPING이면 아무것도 하지 않고 202.
-        - 409 `RECOVERING`: 재배치 중(다음 세대를 재배치 실행기가 곧 만듦). 다시 실행된 뒤 중단한다.
+        대기 · 입장 · 실행 · 재배치 중인 작업의 중단 의도를 현재 펜싱 세대에 먼저 저장한다.
+        해당 세대 이하의 미완료 JobSet에는 `devoops/stop-reason: user`와
+        `devoops/stop-requested-at`(RFC 3339 UTC)을 기록한 뒤 삭제한다.
+        재배치 중이면 복구 컨트롤러가 같은 의도를 확인해 제출을 보류하거나 기존 재배치를 취소한다.
+        종료 확인 전까지 STOPPING이며, 동일 요청을 재시도할 수 있다.
+        - 409 `GENERATION_MOVED`: 확인한 실행이 바뀌었으므로 새로 조회한 뒤 중단한다.
         - 409 `FINISHED`: 이미 끝남 (SUCCEEDED · FAILED · CANCELLED)
       parameters:
         - $ref: "#/components/parameters/JobID"
       responses:
-        "202": { description: "중단함 (JobSet 삭제, 종료 사건 대기)" }
+        "202": { description: "중단 접수 (종료 확인 대기)" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
-          description: 재배치 중(code RECOVERING)이거나 이미 끝남(code FINISHED)
+          description: 실행 세대가 바뀌었거나 이미 끝남
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }

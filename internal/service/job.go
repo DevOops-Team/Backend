@@ -64,7 +64,7 @@ type Scheduler interface {
 	Delete(ctx context.Context, jobID string) error
 	// Stop annotates the job's unfinished JobSets as stopped by the user at requestedAt and deletes them
 	// (GPU-204). It returns their names; none when nothing was left to stop.
-	Stop(ctx context.Context, jobID string, requestedAt time.Time) ([]string, error)
+	Stop(ctx context.Context, jobID string, throughGeneration int, requestedAt time.Time) ([]string, error)
 }
 
 // JobRecords reads what the data database recorded about jobs (Kafka job.lifecycle → collector →
@@ -88,6 +88,8 @@ type JobRecords interface {
 
 // Fencing writes the backend's part of the fencing table (DynamoDB).
 type Fencing interface {
+	RequestStop(ctx context.Context, jobID string, generation int, at time.Time) (int, error)
+	Stopping(ctx context.Context, jobIDs []string) (map[string]int, error)
 	// RecordJobSet conditionally binds the current generation to its management UID and Pod init gate token.
 	RecordJobSet(ctx context.Context, jobID string, generation int, name, uid, token string) error
 	// Create writes the job's first item with the SHA-256 of its jobset.json (the recovery original, also sent
@@ -841,6 +843,27 @@ func (s *JobService) List(ctx context.Context) ([]model.Job, error) {
 	for i, st := range statuses {
 		v, ok := views[st.ID]
 		jobs[i] = jobview.Merge(st, v, ok)
+	}
+	if s.fencing != nil {
+		ids = ids[:0]
+		for _, job := range jobs {
+			ids = append(ids, job.ID)
+		}
+		stops, err := s.fencing.Stopping(ctx, ids)
+		if err != nil {
+			return nil, upstream("read user stop intents", err)
+		}
+		for i := range jobs {
+			job := &jobs[i]
+			if generation := stops[job.ID]; generation > 0 && generation >= job.Generation {
+				if job.Generation != generation || job.Status != model.StatusCancelled {
+					job.Status = model.StatusStopping
+					job.Message = ""
+				}
+				job.Generation = generation
+				job.JobsetName = model.JobSetName(job.ID, generation)
+			}
+		}
 	}
 	sort.SliceStable(jobs, func(a, b int) bool { return jobs[a].CreatedAt.After(jobs[b].CreatedAt) })
 	return jobs, nil

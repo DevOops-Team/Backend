@@ -28,7 +28,7 @@ func stopClient(objs ...runtime.Object) (*dynamicfake.FakeDynamicClient, *Kube) 
 // The watcher must see the annotations on the deleted object, so each JobSet is patched before it is deleted.
 func TestKubeStopAnnotatesThenDeletesTheUnfinishedJobSets(t *testing.T) {
 	dyn, k := stopClient(jobset("job-aa-g0001", "aa"), finished(jobset("job-aa-g0000", "aa"), "Failed"),
-		jobset("job-bb-g0001", "bb"))
+		jobset("job-bb-g0001", "bb"), jobset("job-aa-g0003", "aa"))
 	at := time.Date(2026, 11, 18, 3, 4, 5, 0, time.FixedZone("KST", 9*3600))
 
 	var deletedAnn map[string]string
@@ -41,7 +41,7 @@ func TestKubeStopAnnotatesThenDeletesTheUnfinishedJobSets(t *testing.T) {
 		return false, nil, nil
 	})
 
-	stopped, err := k.Stop(t.Context(), "aa", at)
+	stopped, err := k.Stop(t.Context(), "aa", 2, at)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,11 +56,11 @@ func TestKubeStopAnnotatesThenDeletesTheUnfinishedJobSets(t *testing.T) {
 	for _, js := range l.Items {
 		left = append(left, js.GetName())
 	}
-	if len(left) != 2 {
-		t.Errorf("left %v, want the failed generation and the other job", left)
+	if len(left) != 3 {
+		t.Errorf("left %v, want the failed generation, the newer generation, and the other job", left)
 	}
 
-	stopped, err = k.Stop(t.Context(), "aa", at)
+	stopped, err = k.Stop(t.Context(), "aa", 2, at)
 	if err != nil || len(stopped) != 0 {
 		t.Errorf("second stop = %v, %v; want nothing to stop", stopped, err)
 	}
