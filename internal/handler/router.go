@@ -18,6 +18,7 @@ type JobService interface {
 	AdminIncidentLogs(context.Context, string) (model.IncidentLogs, error)
 	AdminGPU(context.Context, string) (model.GPUOverview, error)
 	TrainingIncidents(context.Context, string, string) (model.IncidentPage, error)
+	AdminRecoveryJobs(context.Context, model.RecoveryJobQuery, string, string) (any, error)
 	AdminIncidents(context.Context, model.IncidentQuery) (model.IncidentPage, error)
 	Options() model.TrainingOptions
 	Submit(ctx context.Context, spec model.SubmitSpec, src service.UploadSource) (model.CreatedJob, error)
@@ -80,6 +81,7 @@ func NewRouterWithOperator(jobs JobService, allowedOrigin string, holds HoldCont
 	r.GET("/api/jobs/:id/timeline", h.timeline)
 	r.GET("/api/jobs/:id/incidents", h.trainingIncidents)
 	r.GET("/api/admin/incidents", h.adminIncidents)
+	r.GET("/api/admin/recovery-jobs", h.adminRecoveryJobs)
 	r.GET("/api/admin/incidents/:eventId/logs", h.adminIncidentLogs)
 	r.GET("/api/admin/gpus", h.adminGPU)
 	r.GET("/api/admin/holds/:eventId", holds.protect, holds.get)

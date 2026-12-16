@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -19,7 +20,10 @@ const queryTimeout = 3 * time.Second
 // for the screens and data.job_runs · data.checkpoints for the timeline. The collector writes them from
 // Kafka job.lifecycle (GPU-141 · GPU-185).
 type JobRecords struct {
-	pool *pgxpool.Pool // nil = not configured: reads return nothing
+	pool           *pgxpool.Pool // nil = not configured: reads return nothing
+	recoveryMu     sync.Mutex
+	recoveryUntil  time.Time
+	recoveryGroups []recoveryIncidentGroup
 }
 
 // NewJobRecords connects with the standard libpq environment (PGHOST · PGPORT · PGDATABASE · PGUSER ·

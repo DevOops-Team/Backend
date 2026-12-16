@@ -32,7 +32,8 @@ func (r *JobRecords) Incidents(ctx context.Context, q model.IncidentQuery) ([]mo
  WHERE event_type<>'recovery.state' AND ($1='' OR job_id=$1) AND ($2='' OR origin=$2) AND ($3='' OR recovery_id=$3)
  AND ($4 OR event_class<>'lifecycle') AND ($5::timestamptz IS NULL OR (occurred_at,event_id)<($5,$6))
  AND ($8='' OR v.event_id=$8)
- ORDER BY occurred_at DESC,event_id DESC LIMIT $7`, q.JobID, q.Origin, q.RecoveryID, q.IncludeLifecycle, q.Before, q.BeforeID, q.Limit, q.EventID)
+ AND ($7::bigint<>0 OR (event_type NOT LIKE 'checkpoint.%' AND event_type <> 'job.progress'))
+ ORDER BY occurred_at DESC,event_id DESC LIMIT NULLIF($7::bigint,0)`, q.JobID, q.Origin, q.RecoveryID, q.IncludeLifecycle, q.Before, q.BeforeID, q.Limit, q.EventID)
 	if err != nil {
 		return nil, fmt.Errorf("query incident events: %w", err)
 	}

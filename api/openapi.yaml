@@ -738,6 +738,73 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "502": { $ref: "#/components/responses/BadGateway" }
 
+  /api/admin/recovery-jobs:
+    get:
+      tags: [admin]
+      security: [{ OperatorSession: [] }]
+      operationId: getAdminRecoveryJobs
+      summary: 장애·복구 작업 목록, 상태별 건수 또는 선택한 작업 이력 조회
+      parameters:
+        - name: view
+          in: query
+          schema: { type: string, enum: [jobs, counts, history], default: jobs }
+        - name: offset
+          in: query
+          schema: { type: integer, minimum: 0, multipleOf: 100 }
+        - name: jobId
+          in: query
+          schema: { type: string }
+        - name: cluster
+          in: query
+          schema: { type: string }
+        - name: cause
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: until
+          in: query
+          schema: { type: string, format: date-time }
+        - name: key
+          in: query
+          description: history 조회에 사용하는 작업 또는 미연결 사건의 키
+          schema: { type: string }
+      responses:
+        "200":
+          description: jobs는 작업 요약 최대 100개, counts는 상태별 건수, history는 선택한 작업의 사건을 반환
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [jobs]
+                    properties:
+                      jobs:
+                        type: array
+                        maxItems: 100
+                        items:
+                          type: object
+                          required: [key, current, status]
+                          properties:
+                            key: { type: string }
+                            jobId: { type: string }
+                            current: { $ref: "#/components/schemas/IncidentEvent" }
+                            status: { type: string }
+                  - type: object
+                    required: [counts]
+                    properties:
+                      counts:
+                        type: object
+                        additionalProperties: { type: integer }
+                  - $ref: "#/components/schemas/IncidentPage"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+
   /api/admin/incidents:
     get:
       tags: [admin]
