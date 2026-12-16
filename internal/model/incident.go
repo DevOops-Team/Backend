@@ -61,9 +61,25 @@ type IncidentPage struct {
 }
 type IncidentQuery struct {
 	JobID, Origin, RecoveryID, Cursor string
+	EventID                           string
 	IncludeLifecycle                  bool
 	IncludeRaw                        bool
 	Before                            *time.Time
 	BeforeID                          string
 	Limit                             int
+}
+
+type IncidentLogs struct {
+	Status string            `json:"status"`
+	Start  time.Time         `json:"start,omitzero"`
+	End    time.Time         `json:"end,omitzero"`
+	Lines  []IncidentLogLine `json:"lines"`
+}
+
+type IncidentLogLine struct {
+	Time      time.Time `json:"time"`
+	Cluster   string    `json:"cluster"`
+	Pod       string    `json:"pod"`
+	Container string    `json:"container"`
+	Message   string    `json:"message"`
 }

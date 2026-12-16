@@ -10,6 +10,7 @@ import (
 )
 
 type Config struct {
+	LokiURL       string
 	GPUMetricsURL string // Prometheus-compatible query base, e.g. Mimir /prometheus
 	GPUClusters   string // comma-separated allowed EKS metric cluster labels
 	ListenAddr    string // LISTEN_ADDR
@@ -53,6 +54,7 @@ func Load(getenv func(string) string) (Config, error) {
 		return fallback
 	}
 	cfg := Config{
+		LokiURL:             getenv("LOKI_URL"),
 		GPUMetricsURL:       getenv("GPU_METRICS_URL"),
 		GPUClusters:         get("GPU_CLUSTERS", "eks-a,eks-b,eks-c"),
 		ListenAddr:          get("LISTEN_ADDR", ":8080"),

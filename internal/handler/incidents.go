@@ -38,3 +38,13 @@ func (h *jobHandler) adminGPU(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, result)
 }
+
+func (h *jobHandler) adminIncidentLogs(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	result, err := h.jobs.AdminIncidentLogs(c.Request.Context(), c.Param("eventId"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}

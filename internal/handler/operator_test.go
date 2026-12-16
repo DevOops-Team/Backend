@@ -32,7 +32,7 @@ func authorize(req *http.Request) {
 
 func TestAdminRoutesDenyMissingSessionAndSpoofedGatewayHeaders(t *testing.T) {
 	r := NewRouterWithOperator(nil, "https://devoops.site", HoldControl{}, testOperator())
-	for _, path := range []string{"/api/admin/gpus", "/api/admin/incidents", "/api/admin/holds/original"} {
+	for _, path := range []string{"/api/admin/gpus", "/api/admin/incidents", "/api/admin/incidents/original/logs", "/api/admin/holds/original"} {
 		req := httptest.NewRequest("GET", path, nil)
 		req.Header.Set("Authorization", "Bearer trusted-looking-token")
 		req.Header.Set("X-Hold-Operator", "admin")

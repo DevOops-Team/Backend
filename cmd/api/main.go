@@ -80,6 +80,14 @@ func run() error {
 	}
 	defer records.Close()
 
+	var incidentLogs service.IncidentLogReader
+	if cfg.LokiURL != "" {
+		loki, err := repository.NewIncidentLogs(cfg.LokiURL)
+		if err != nil {
+			return err
+		}
+		incidentLogs = loki
+	}
 	fencing := repository.NewFencing(db, cfg.FencingTable)
 	jobs := service.NewJobService(service.Config{
 		Namespace:      cfg.Namespace,
@@ -91,6 +99,7 @@ func run() error {
 		Settings:       jobSettings,
 		NewID:          newID,
 	}, service.Deps{
+		IncidentLogs: incidentLogs,
 		GPUInventory: repository.NewGPUInventory(cfg.GPUMetricsURL, cfg.GPUClusters),
 		Objects:      repository.NewObjects(s3.NewFromConfig(awsCfg), cfg.Bucket),
 		Scheduler:    kube,
