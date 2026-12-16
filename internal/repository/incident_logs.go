@@ -60,7 +60,7 @@ func (r *IncidentLogs) TrainingLogs(ctx context.Context, jobID string, generatio
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Loki returned HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf("unexpected response from Loki: HTTP %d", resp.StatusCode)
 	}
 	var payload struct {
 		Status string

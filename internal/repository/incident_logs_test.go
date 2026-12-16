@@ -31,7 +31,9 @@ func TestIncidentLogsQueriesOnlySelectedTrainingRun(t *testing.T) {
 					{strconv.FormatInt(event.UnixNano(), 10), "resumed training"}},
 			})
 		}
-		json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": map[string]any{"resultType": "streams", "result": result}})
+		if err := json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": map[string]any{"resultType": "streams", "result": result}}); err != nil {
+			t.Errorf("encode Loki response: %v", err)
+		}
 	}))
 	defer server.Close()
 
