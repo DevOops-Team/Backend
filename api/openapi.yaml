@@ -768,6 +768,44 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "502": { $ref: "#/components/responses/BadGateway" }
 
+  /api/admin/incidents/{eventId}/logs:
+    get:
+      tags: [admin]
+      security: [{ OperatorSession: [] }]
+      operationId: getAdminIncidentLogs
+      summary: 사건 전후 5분의 작업 세대별 학습 Pod 로그 조회
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema: { type: string, maxLength: 256 }
+      responses:
+        "200":
+          description: 로그 최신순 최대 100줄. 조회 미설정 또는 대상이 없으면 빈 목록.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, lines]
+                properties:
+                  status: { type: string, enum: [available, disabled, not_applicable] }
+                  start: { type: string, format: date-time }
+                  end: { type: string, format: date-time }
+                  lines:
+                    type: array
+                    items:
+                      type: object
+                      required: [time, cluster, pod, container, message]
+                      properties:
+                        time: { type: string, format: date-time }
+                        cluster: { type: string }
+                        pod: { type: string }
+                        container: { type: string }
+                        message: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+
   /api/admin/holds/{eventId}:
     get:
       tags: [admin]

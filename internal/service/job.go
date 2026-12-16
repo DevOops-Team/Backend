@@ -170,17 +170,18 @@ type GPUReader interface {
 }
 
 type JobService struct {
-	gpu       GPUReader
-	cfg       Config
-	objects   ObjectStore
-	sched     Scheduler
-	records   JobRecords
-	fencing   Fencing
-	lifecycle Lifecycle
-	events    EventReader
-	record    EventWriter
-	loss      LossReader
-	subs      submissions // jobset.json of jobs whose JobSets are gone (stop.go)
+	gpu          GPUReader
+	cfg          Config
+	objects      ObjectStore
+	sched        Scheduler
+	records      JobRecords
+	fencing      Fencing
+	lifecycle    Lifecycle
+	events       EventReader
+	record       EventWriter
+	incidentLogs IncidentLogReader
+	loss         LossReader
+	subs         submissions // jobset.json of jobs whose JobSets are gone (stop.go)
 }
 
 // Deps are the repositories the service uses.
@@ -193,6 +194,7 @@ type Deps struct {
 	Lifecycle    Lifecycle
 	Events       EventReader
 	Record       EventWriter
+	IncidentLogs IncidentLogReader
 	Loss         LossReader // nil = no loss curve
 }
 
@@ -201,7 +203,7 @@ func NewJobService(cfg Config, d Deps) *JobService {
 		cfg.Now = time.Now
 	}
 	return &JobService{gpu: d.GPUInventory, cfg: cfg, objects: d.Objects, sched: d.Scheduler, records: d.Records, fencing: d.Fencing,
-		lifecycle: d.Lifecycle, events: d.Events, record: d.Record, loss: d.Loss}
+		lifecycle: d.Lifecycle, events: d.Events, record: d.Record, loss: d.Loss, incidentLogs: d.IncidentLogs}
 }
 
 // Options returns what the submit screen may choose.
