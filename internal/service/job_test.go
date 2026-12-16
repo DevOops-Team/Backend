@@ -21,9 +21,11 @@ func (f fakeScheduler) Submit(_ context.Context, js *unstructured.Unstructured) 
 	js.SetUID("test-uid")
 	return js, nil
 }
-func (f fakeScheduler) List(context.Context) ([]model.JobStatus, error)           { return f.statuses, nil }
-func (f fakeScheduler) Delete(context.Context, string) error                      { return nil }
-func (f fakeScheduler) Stop(context.Context, string, time.Time) ([]string, error) { return nil, nil }
+func (f fakeScheduler) List(context.Context) ([]model.JobStatus, error) { return f.statuses, nil }
+func (f fakeScheduler) Delete(context.Context, string) error            { return nil }
+func (f fakeScheduler) Stop(context.Context, string, int, time.Time) ([]string, error) {
+	return nil, nil
+}
 
 type fakeRecords struct {
 	rows  []model.StatusRow

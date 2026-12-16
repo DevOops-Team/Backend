@@ -21,6 +21,10 @@ type fakeFencingDB struct {
 	fail error
 }
 
+func (f *fakeFencingDB) BatchGetItem(context.Context, *dynamodb.BatchGetItemInput, ...func(*dynamodb.Options)) (*dynamodb.BatchGetItemOutput, error) {
+	return &dynamodb.BatchGetItemOutput{}, nil
+}
+
 func (f *fakeFencingDB) PutItem(_ context.Context, in *dynamodb.PutItemInput, _ ...func(*dynamodb.Options)) (*dynamodb.PutItemOutput, error) {
 	f.put = in
 	return &dynamodb.PutItemOutput{}, nil

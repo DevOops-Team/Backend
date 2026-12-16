@@ -19,7 +19,7 @@ type stoppingScheduler struct {
 	err     error
 }
 
-func (f stoppingScheduler) Stop(_ context.Context, id string, at time.Time) ([]string, error) {
+func (f stoppingScheduler) Stop(_ context.Context, id string, _ int, at time.Time) ([]string, error) {
 	*f.calls = append(*f.calls, id)
 	*f.at = at
 	return f.stopped, f.err
@@ -58,7 +58,7 @@ func stopService(status model.Status, stopped []string) (*JobService, *[]string,
 	sched := stoppingScheduler{fakeScheduler{[]model.JobStatus{{ID: modelJob, Generation: 2, Status: status, CreatedAt: t0}}},
 		&calls, &at, stopped, nil}
 	s := NewJobService(Config{Now: func() time.Time { return stopAt }},
-		Deps{Scheduler: sched, Records: fakeRecords{}, Events: fakeEvents{}, Objects: fakeObjects{}, Record: recordedEvents{&events}})
+		Deps{Scheduler: sched, Fencing: noFencing{}, Records: fakeRecords{}, Events: fakeEvents{}, Objects: fakeObjects{}, Record: recordedEvents{&events}})
 	return s, &calls, &at, &events
 }
 
@@ -77,10 +77,9 @@ func TestStopEndsAQueuedOrRunningJobAndRecordsIt(t *testing.T) {
 	}
 }
 
-func TestStopRefusesFinishedAndRecoveringJobs(t *testing.T) {
+func TestStopRefusesFinishedJobs(t *testing.T) {
 	for st, code := range map[model.Status]string{
 		model.StatusSucceeded: "FINISHED", model.StatusFailed: "FINISHED", model.StatusCancelled: "FINISHED",
-		model.StatusRecovering: "RECOVERING",
 	} {
 		s, calls, _, _ := stopService(st, nil)
 		err := s.Stop(t.Context(), modelJob)
@@ -96,15 +95,15 @@ func TestStopRefusesFinishedAndRecoveringJobs(t *testing.T) {
 
 func TestStopAgainIsAccepted(t *testing.T) {
 	s, calls, _, _ := stopService(model.StatusStopping, nil)
-	if err := s.Stop(t.Context(), modelJob); err != nil || len(*calls) != 0 {
-		t.Errorf("err = %v calls %v; want nil and no new stop", err, *calls)
+	if err := s.Stop(t.Context(), modelJob); err != nil || len(*calls) != 1 {
+		t.Errorf("err = %v calls %v; want idempotent stop retry", err, *calls)
 	}
 }
 
-func TestStopOfAJobThatJustEndedIsAConflict(t *testing.T) {
-	s, _, _, events := stopService(model.StatusRunning, nil)
-	if err := s.Stop(t.Context(), modelJob); kindOf(err) != KindConflict || len(*events) != 0 {
-		t.Errorf("err = %v events %v; want conflict and no timeline entry", err, *events)
+func TestStopDuringRecoveryWithoutAJobSetIsAccepted(t *testing.T) {
+	s, _, _, events := stopService(model.StatusRecovering, nil)
+	if err := s.Stop(t.Context(), modelJob); err != nil || len(*events) != 0 {
+		t.Errorf("err = %v events %v; want accepted intent and no deletion timeline entry", err, *events)
 	}
 }
 
@@ -120,7 +119,7 @@ func TestStopChecksTheIDAndReportsClusterErrors(t *testing.T) {
 	var at time.Time
 	sched := stoppingScheduler{fakeScheduler{[]model.JobStatus{{ID: modelJob, Status: model.StatusRunning}}}, &calls, &at, nil,
 		errors.New("forbidden")}
-	s = NewJobService(Config{}, Deps{Scheduler: sched, Records: fakeRecords{}})
+	s = NewJobService(Config{}, Deps{Scheduler: sched, Fencing: noFencing{}, Records: fakeRecords{}})
 	if kindOf(s.Stop(t.Context(), modelJob)) != KindUpstream {
 		t.Error("want upstream when the cluster refuses")
 	}
@@ -194,5 +193,36 @@ func TestDeleteOfAStoppedJobForgetsIt(t *testing.T) {
 	}
 	if jobs, _ := s.List(t.Context()); len(jobs) != 1 {
 		t.Errorf("jobs = %+v, want the deleted job gone", jobs)
+	}
+}
+
+type stopProjectionFencing struct {
+	noFencing
+	stopGeneration int
+}
+
+func (f stopProjectionFencing) Stopping(context.Context, []string) (map[string]int, error) {
+	return map[string]int{modelJob: f.stopGeneration}, nil
+}
+
+func TestAcceptedStopOverridesLateRecoveryState(t *testing.T) {
+	for _, tc := range []struct {
+		rows []model.StatusRow
+		want model.Status
+	}{
+		{[]model.StatusRow{{JobID: modelJob, Generation: 2, State: "RUNNING"}}, model.StatusStopping},
+		{[]model.StatusRow{{JobID: modelJob, Generation: 1, State: "CANCELLED"}}, model.StatusStopping},
+		{[]model.StatusRow{{JobID: modelJob, Generation: 2, State: "CANCELLED"}}, model.StatusCancelled},
+		{[]model.StatusRow{{JobID: modelJob, Generation: 3, State: "RUNNING"}}, model.StatusRunning},
+	} {
+		s := NewJobService(Config{}, Deps{
+			Scheduler: fakeScheduler{[]model.JobStatus{{ID: modelJob, Generation: 1, Status: model.StatusRunning}}},
+			Records:   fakeRecords{rows: tc.rows},
+			Fencing:   stopProjectionFencing{stopGeneration: 2},
+		})
+		got, err := s.List(t.Context())
+		if err != nil || len(got) != 1 || got[0].Status != tc.want {
+			t.Fatalf("rows %+v: got %+v err %v, want %s", tc.rows, got, err, tc.want)
+		}
 	}
 }

@@ -36,11 +36,16 @@ func (s *submitted) Submit(_ context.Context, js *unstructured.Unstructured) (*u
 	created.SetUID("test-uid")
 	return created, nil
 }
-func (s *submitted) List(context.Context) ([]model.JobStatus, error)           { return nil, nil }
-func (s *submitted) Delete(context.Context, string) error                      { return nil }
-func (s *submitted) Stop(context.Context, string, time.Time) ([]string, error) { return nil, nil }
+func (s *submitted) List(context.Context) ([]model.JobStatus, error)                { return nil, nil }
+func (s *submitted) Delete(context.Context, string) error                           { return nil }
+func (s *submitted) Stop(context.Context, string, int, time.Time) ([]string, error) { return nil, nil }
 
 type noFencing struct{}
+
+func (noFencing) RequestStop(_ context.Context, _ string, generation int, _ time.Time) (int, error) {
+	return generation, nil
+}
+func (noFencing) Stopping(context.Context, []string) (map[string]int, error) { return nil, nil }
 
 func (noFencing) Create(context.Context, string, string) error          { return nil }
 func (noFencing) Restart(context.Context, string, int, time.Time) error { return nil }
