@@ -13,6 +13,9 @@ const (
 	GenerationLabel    = "devoops/generation"
 	GPUGroupLabel      = "devoops/gpu-group"
 	GPUGroupValue      = "train"
+	// FFTestLabel names the failure-judgment test the job belongs to (ADR-55). Only in-cluster submissions
+	// (the 잡 투입기) may set it; the recovery controller sends it to Unleash as ffTest.
+	FFTestLabel = "devoops/ff-test"
 
 	StrategyAnnotation     = "devoops/strategy"
 	FinetuneAnnotation     = "devoops/finetune" // full · qlora (GPU-262)

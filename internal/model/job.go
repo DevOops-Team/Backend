@@ -231,6 +231,9 @@ type SubmitSpec struct {
 	// ExpID is the experiment the job belongs to (잡 투입기, GPU-172). Optional; it goes to job.submitted
 	// and the JobSet annotation devoops/exp-id so the collector links the experiment and the job.
 	ExpID string `json:"exp_id,omitempty"`
+	// FFTest is the failure-judgment test name (ADR-55): the JobSet label devoops/ff-test and job.submitted
+	// payload ff_test. Accepted only from in-cluster callers (no X-Forwarded-For), never from the web.
+	FFTest string `json:"ff_test,omitempty"`
 	// Dataset submits with a fixed dataset already in S3 (datasets/<id>/v<version>/ with its manifest)
 	// instead of file parts (GPU-200): the 잡 투입기 sends the same model · data · train.py for every job
 	// of an experiment, so it is put there once. With it the request has no file parts.

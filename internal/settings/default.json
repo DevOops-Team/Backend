@@ -70,5 +70,12 @@
   "named_datasets": {
     "devoops": { "id": "qwen25-14b-wikitext103", "version": 1 },
     "yolo": { "id": "yolo26n-visdrone", "version": 3 }
+  },
+  "recovery_criteria": {
+    "recovery.straggler_policy": {
+      "title": "스트래글러 자동 이전",
+      "baseline": "느려진 상태가 180초 이상 이어지고 옮겨서 얻는 시간이 있으면 이전",
+      "candidate": "느려진 상태가 120초 이상 이어지고 옮겨서 얻는 시간이 있으면 이전"
+    }
   }
 }

@@ -564,6 +564,29 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "502": { $ref: "#/components/responses/BadGateway" }
 
+  /api/jobs/{id}/recovery-criteria:
+    get:
+      tags: [jobs]
+      summary: 이 작업의 장애 복구 판단 기준 (배정된 기준 · 마지막 복구에 실제 쓴 기준)
+      operationId: getJobRecoveryCriteria
+      description: |
+        ADR-55. 복구 컨트롤러의 장애 판단 기준은 Unleash 플래그 `recovery.<기준>`이 작업마다 기존(`baseline`) ·
+        신규(`candidate`) 중 하나를 배정한다. 시험 라벨(`devoops/ff-test`) 또는 운영 비율(stickiness `jobId`)로 정해진다.
+        `flags`는 지금 장애가 나면 쓸 기준이다. Backend가 복구 컨트롤러와 같은 조건(`jobId` · `ffTest`)으로 Unleash에 묻는다.
+        `lastRecovery`는 현재 또는 마지막 복구가 복구 기록에 고정한 기준이다. 둘이 다르면 `lastRecovery`가 실제로 일어난 일이다.
+        Unleash가 응답하지 않으면 `flagStatus: unavailable`이고, 복구 컨트롤러도 모든 기준을 `baseline`으로 판단한다.
+      parameters:
+        - $ref: "#/components/parameters/JobID"
+      responses:
+        "200":
+          description: 배정된 기준과 마지막 복구 기준
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RecoveryCriteria" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+
   /api/jobs/{id}/files:
     get:
       tags: [files]
@@ -1390,6 +1413,13 @@ components:
           description: >-
             실험 ID (잡 투입기, GPU-172). 선택. job.submitted payload `exp_id`와 JobSet 주석 `devoops/exp-id`로 넘겨
             collector가 실험과 잡을 잇는다. 투입기 · 데이터 DB와 같은 이름이라 snake_case다
+        ff_test:
+          type: string
+          pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+          description: >-
+            장애 판단 기준 시험 이름 (ADR-55). 선택. JobSet 라벨 `devoops/ff-test`와 job.submitted payload `ff_test`로 넘겨
+            복구 컨트롤러가 Unleash 「시험 라벨」 전략에 쓴다. 클러스터 내부 제출(잡 투입기)만 쓸 수 있고, Traefik을 거친
+            요청(X-Forwarded-For)은 400
           example: exp-20261116-a
         upload:
           type: object
@@ -1556,6 +1586,39 @@ components:
         nodeName: { type: string }
         updatedAt: { type: string, format: date-time }
 
+    RecoveryCriteria:
+      type: object
+      required: [jobId, flagStatus, flags, lastRecoveryStatus]
+      properties:
+        jobId: { type: string }
+        testName: { type: string, description: "JobSet 라벨 devoops/ff-test (시험 작업만)" }
+        flagStatus:
+          type: string
+          enum: [available, unavailable, disabled]
+          description: "unavailable · disabled면 복구 컨트롤러도 모든 기준을 baseline으로 판단한다"
+        flags:
+          type: array
+          items:
+            type: object
+            required: [key, assigned]
+            properties:
+              key: { type: string, example: recovery.straggler_policy }
+              assigned: { type: string, enum: [baseline, candidate] }
+              title: { type: string, example: 스트래글러 자동 이전 }
+              baseline: { type: string, description: 기존 기준 한 줄 }
+              candidate: { type: string, description: 신규 기준 한 줄 }
+        lastRecoveryStatus:
+          type: string
+          enum: [available, not_recorded, no_recovery, unavailable, identity_mismatch]
+        lastRecovery:
+          type: object
+          required: [recoveryId, criteria]
+          properties:
+            recoveryId: { type: string }
+            criteria:
+              type: object
+              additionalProperties: { type: string, enum: [baseline, candidate] }
+              example: { recovery.straggler_policy: candidate }
     TimelineEntry:
       type: object
       required: [time, generation, kind]

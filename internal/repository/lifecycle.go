@@ -98,6 +98,9 @@ func submittedRecord(e model.SubmittedEvent) (string, []byte, error) {
 	if e.ExpID != "" { // collector: job_runs.exp_id (GPU-172)
 		payload["exp_id"] = e.ExpID
 	}
+	if e.FFTest != "" { // recovery controller: job#ID.ff_test -> Unleash context ffTest (ADR-55)
+		payload["ff_test"] = e.FFTest
+	}
 	if e.JobsetSHA256 != "" { // recovery controller: the submitted original (GPU-271)
 		payload["jobset_sha256"] = e.JobsetSHA256
 		payload["jobset_uri"] = e.JobsetURI

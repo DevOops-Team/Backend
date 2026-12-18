@@ -89,6 +89,13 @@ func run() error {
 		incidentLogs = loki
 	}
 	fencing := repository.NewFencing(db, cfg.FencingTable)
+	var criteriaFlags service.CriteriaFlags
+	if flags, err := repository.NewFlags(cfg.UnleashURL, cfg.UnleashToken); err != nil {
+		return err
+	} else if flags != nil {
+		defer flags.Close()
+		criteriaFlags = flags
+	}
 	jobs := service.NewJobService(service.Config{
 		Namespace:      cfg.Namespace,
 		Region:         cfg.Region,
@@ -109,6 +116,9 @@ func run() error {
 		Events:       timelineStore,
 		Record:       timelineStore,
 		Loss:         repository.NewLossMetrics(cfg.GPUMetricsURL),
+		// ADR-55: same Unleash flags as the recovery controller, and the criteria its recoveries froze
+		CriteriaFlags:   criteriaFlags,
+		CriteriaRecords: repository.NewRecoveryDiagnostics(db, cfg.FencingTable, cfg.RecoveryTable),
 	})
 
 	// Management-cluster steps (Kueue quota, MultiKueue dispatch, finish) for the job timeline.
