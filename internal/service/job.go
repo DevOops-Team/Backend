@@ -154,6 +154,7 @@ var (
 )
 
 type Config struct {
+	UnleashUIURL   string // Unleash screen link on the Admin page (GPU-438)
 	Namespace      string
 	Region         string
 	Bucket         string
@@ -185,6 +186,7 @@ type JobService struct {
 	// ADR-55 failure-judgment criteria on the job screen; nil = not configured
 	criteriaFlags   CriteriaFlags
 	criteriaRecords CriteriaRecords
+	criteriaAdmin   CriteriaAdmin // GPU-438 Admin page; nil = "disabled"
 }
 
 // Deps are the repositories the service uses.
@@ -203,6 +205,8 @@ type Deps struct {
 	// (ADR-55). nil CriteriaFlags = every flag baseline ("disabled").
 	CriteriaFlags   CriteriaFlags
 	CriteriaRecords CriteriaRecords
+	// CriteriaAdmin changes the flags from the Admin page (GPU-438). nil = page shows "disabled".
+	CriteriaAdmin CriteriaAdmin
 }
 
 func NewJobService(cfg Config, d Deps) *JobService {
@@ -211,7 +215,7 @@ func NewJobService(cfg Config, d Deps) *JobService {
 	}
 	return &JobService{gpu: d.GPUInventory, cfg: cfg, objects: d.Objects, sched: d.Scheduler, records: d.Records, fencing: d.Fencing,
 		lifecycle: d.Lifecycle, events: d.Events, record: d.Record, loss: d.Loss, incidentLogs: d.IncidentLogs,
-		criteriaFlags: d.CriteriaFlags, criteriaRecords: d.CriteriaRecords}
+		criteriaFlags: d.CriteriaFlags, criteriaRecords: d.CriteriaRecords, criteriaAdmin: d.CriteriaAdmin}
 }
 
 // Options returns what the submit screen may choose.

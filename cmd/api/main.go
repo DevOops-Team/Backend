@@ -96,7 +96,12 @@ func run() error {
 		defer flags.Close()
 		criteriaFlags = flags
 	}
+	var criteriaAdmin service.CriteriaAdmin
+	if admin := repository.NewUnleashAdmin(cfg.UnleashAdminURL, cfg.UnleashAdminToken); admin != nil {
+		criteriaAdmin = admin // a nil *UnleashAdmin in the interface would not read as nil
+	}
 	jobs := service.NewJobService(service.Config{
+		UnleashUIURL:   cfg.UnleashUIURL,
 		Namespace:      cfg.Namespace,
 		Region:         cfg.Region,
 		Bucket:         cfg.Bucket,
@@ -119,6 +124,7 @@ func run() error {
 		// ADR-55: same Unleash flags as the recovery controller, and the criteria its recoveries froze
 		CriteriaFlags:   criteriaFlags,
 		CriteriaRecords: repository.NewRecoveryDiagnostics(db, cfg.FencingTable, cfg.RecoveryTable),
+		CriteriaAdmin:   criteriaAdmin, // GPU-438
 	})
 
 	// Management-cluster steps (Kueue quota, MultiKueue dispatch, finish) for the job timeline.
