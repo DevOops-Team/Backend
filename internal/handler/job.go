@@ -50,6 +50,13 @@ func (h *jobHandler) create(c *gin.Context) {
 		bad(c, "invalid spec JSON: "+err.Error())
 		return
 	}
+	// ADR-55: the failure-judgment test label comes only from in-cluster callers (잡 투입기 → backend.platform.svc).
+	// Every web request passes Traefik, which sets X-Forwarded-For, so users cannot put their job into a test.
+	if spec.FFTest != "" && (c.GetHeader("X-Forwarded-For") != "" || c.GetHeader("X-Real-Ip") != "") {
+		c.JSON(http.StatusBadRequest, model.ErrorResponse{Error: "ff_test is for in-cluster submissions only", Code: "VALIDATION",
+			Fields: []model.FieldError{{Field: "ff_test", Message: "시험 라벨은 클러스터 내부 제출에서만 쓸 수 있습니다"}}})
+		return
+	}
 	created, err := h.jobs.Submit(c.Request.Context(), spec, &partSource{r: mr})
 	if err != nil {
 		fail(c, err)
@@ -114,6 +121,17 @@ func (h *jobHandler) get(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, job)
+}
+
+// recoveryCriteria shows which failure-judgment criterion each recovery flag gives the job and which ones its
+// last recovery used (ADR-55).
+func (h *jobHandler) recoveryCriteria(c *gin.Context) {
+	out, err := h.jobs.RecoveryCriteria(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
 }
 
 // remove deletes a finished job with its checkpoints, final model and uploaded inputs (GPU-196).

@@ -182,6 +182,9 @@ type JobService struct {
 	incidentLogs IncidentLogReader
 	loss         LossReader
 	subs         submissions // jobset.json of jobs whose JobSets are gone (stop.go)
+	// ADR-55 failure-judgment criteria on the job screen; nil = not configured
+	criteriaFlags   CriteriaFlags
+	criteriaRecords CriteriaRecords
 }
 
 // Deps are the repositories the service uses.
@@ -196,6 +199,10 @@ type Deps struct {
 	Record       EventWriter
 	IncidentLogs IncidentLogReader
 	Loss         LossReader // nil = no loss curve
+	// CriteriaFlags (Unleash) and CriteriaRecords (recovery table) back GET /api/jobs/{id}/recovery-criteria
+	// (ADR-55). nil CriteriaFlags = every flag baseline ("disabled").
+	CriteriaFlags   CriteriaFlags
+	CriteriaRecords CriteriaRecords
 }
 
 func NewJobService(cfg Config, d Deps) *JobService {
@@ -203,7 +210,8 @@ func NewJobService(cfg Config, d Deps) *JobService {
 		cfg.Now = time.Now
 	}
 	return &JobService{gpu: d.GPUInventory, cfg: cfg, objects: d.Objects, sched: d.Scheduler, records: d.Records, fencing: d.Fencing,
-		lifecycle: d.Lifecycle, events: d.Events, record: d.Record, loss: d.Loss, incidentLogs: d.IncidentLogs}
+		lifecycle: d.Lifecycle, events: d.Events, record: d.Record, loss: d.Loss, incidentLogs: d.IncidentLogs,
+		criteriaFlags: d.CriteriaFlags, criteriaRecords: d.CriteriaRecords}
 }
 
 // Options returns what the submit screen may choose.
@@ -323,7 +331,7 @@ func (s *JobService) Submit(ctx context.Context, spec model.SubmitSpec, src Uplo
 	js, err := jobspec.Render(jobspec.Input{
 		JobID: id, Generation: firstGeneration, Name: name, Model: ds.modelName, Strategy: strategy, Finetune: finetune, GPUs: spec.GPUs,
 		DatasetID: ds.id, DatasetVersion: ds.version, DatasetManifestSHA256: ds.manifestSHA, ConfigSHA256: configSHA,
-		CheckpointFormat: checkpointFormat, Hyperparameters: spec.Hyperparameters, ExpID: spec.ExpID, Queue: queue,
+		CheckpointFormat: checkpointFormat, Hyperparameters: spec.Hyperparameters, ExpID: spec.ExpID, FFTest: spec.FFTest, Queue: queue,
 		Namespace: s.cfg.Namespace, Region: s.cfg.Region, Bucket: s.cfg.Bucket, FencingTable: s.cfg.FencingTable,
 		KafkaBootstrap: s.cfg.KafkaBootstrap, KafkaTopic: s.cfg.KafkaTopic,
 		Settings: s.cfg.Settings,
@@ -370,7 +378,7 @@ func (s *JobService) Submit(ctx context.Context, spec model.SubmitSpec, src Uplo
 	now := s.cfg.Now().UTC()
 	s.report(ctx, model.SubmittedEvent{
 		JobID: id, Generation: firstGeneration, JobsetName: js.GetName(), GPUs: spec.GPUs, Strategy: strategy,
-		Queue: queue, ConfigSHA256: configSHA, ImageDigest: digestOf(s.cfg.Settings.Images.Trainer), ExpID: spec.ExpID,
+		Queue: queue, ConfigSHA256: configSHA, ImageDigest: digestOf(s.cfg.Settings.Images.Trainer), ExpID: spec.ExpID, FFTest: spec.FFTest,
 		JobsetSHA256: jobsetSHA, JobsetURI: fmt.Sprintf("s3://%s/%s", s.cfg.Bucket, s.jobsetKey(id)),
 		OccurredAt: now, CheckpointEverySteps: policy.EverySteps,
 	})
@@ -653,6 +661,9 @@ func (s *JobService) validate(spec model.SubmitSpec) (string, string, settings.D
 
 	if spec.Name != "" && !validName.MatchString(spec.Name) {
 		bad("name", "1~63자, 소문자 · 숫자 · '-'만 쓸 수 있습니다")
+	}
+	if spec.FFTest != "" && !validName.MatchString(spec.FFTest) { // JobSet label value (ADR-55)
+		bad("ff_test", "1~63자, 소문자 · 숫자 · '-'만 쓸 수 있습니다")
 	}
 	strategy := spec.Strategy
 	if strategy == "" {

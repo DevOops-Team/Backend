@@ -72,6 +72,7 @@ type Input struct {
 	CheckpointFormat      string
 	Hyperparameters       map[string]any
 	ExpID                 string // experiment the job belongs to; "" outside an experiment (GPU-172)
+	FFTest                string // failure-judgment test name -> label devoops/ff-test (ADR-55)
 	Queue                 string
 	Namespace             string
 	Region                string
@@ -107,6 +108,9 @@ func Render(in Input) (*unstructured.Unstructured, error) {
 	}
 	if pc := in.Settings.PriorityClasses.Training; pc != "" {
 		labels[model.PriorityClassLabel] = pc
+	}
+	if in.FFTest != "" {
+		labels[model.FFTestLabel] = in.FFTest
 	}
 	annotations := map[string]any{
 		model.StrategyAnnotation:        in.Strategy,

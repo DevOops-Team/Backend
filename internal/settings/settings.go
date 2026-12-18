@@ -39,6 +39,17 @@ type Settings struct {
 	// submit screen skips the model · data · train.py steps and submits with spec.dataset, for models too
 	// big to upload from the browser (Qwen2.5-14B ≈ 29.5GB > limits.max_model_bytes).
 	NamedDatasets map[string]NamedDataset `json:"named_datasets,omitempty"`
+	// RecoveryCriteria are the job screen's texts for the recovery controller's failure-judgment flags
+	// (ADR-55), keyed by Unleash flag key. Unleash's client API carries no description, so a new flag adds
+	// its line here together with its candidate code.
+	RecoveryCriteria map[string]CriterionText `json:"recovery_criteria,omitempty"`
+}
+
+// CriterionText is one flag on the job screen: what is judged and the two criteria in one line each.
+type CriterionText struct {
+	Title     string `json:"title"`
+	Baseline  string `json:"baseline"`
+	Candidate string `json:"candidate"`
 }
 
 // NamedDataset is datasets/<id>/v<version>/ (manifest.json · model/ · data/ · code/train.py, GPU-200).
