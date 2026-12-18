@@ -280,22 +280,19 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/AdminRecoveryCriteria" }
         "502": { $ref: "#/components/responses/BadGateway" }
-  /api/admin/recovery-criteria/{key}:
-    patch:
+  /api/admin/recovery-criteria/apply:
+    post:
       tags: [admin]
-      summary: 복구 판단 기준 하나의 켜기 · 시험 라벨 · 운영 비율 변경 (Admin, GPU-438)
+      summary: 복구 판단 기준 「적용」 · 바뀐 플래그 전부 한 번에 (Admin, GPU-439)
       security: [{ OperatorSession: [] }]
-      operationId: updateAdminRecoveryCriterion
+      operationId: applyAdminRecoveryCriteria
       description: |
-        보낸 필드만 바꾼다. 끌 때는 스위치를 먼저 끄고, 켤 때는 전략을 바꾼 뒤 마지막에 켠다.
-        시험 라벨을 비우면 「시험 라벨」 전략을 멈추고, 마지막 이름은 남겨 둔다.
-        Unleash 이벤트 로그에는 사용자 `admin-page`로 남고, Backend 로그에는 운영자 이름이 함께 남는다.
-        쓰기 권한이 있는 운영자만 쓸 수 있다.
-      parameters:
-        - in: path
-          name: key
-          required: true
-          schema: { type: string, example: recovery.straggler_policy }
+        플래그마다 보낸 필드만 바꾼다. `test`는 「장애 테스트」 탭(시험 라벨 전략), `production`은 「실제 배포」 탭(운영 비율 전략)이다.
+        고른 기준(`selected`)은 같은 가중치(1/n) variant가 되고, `rollout`% 밖의 작업은 baseline이다. 아무것도 고르지 않으면 baseline만 남는다.
+        모든 변경을 현재 플래그와 대조해 검사한 뒤에 쓰기 시작한다. 하나라도 틀리면 아무것도 바꾸지 않는다.
+        끌 때는 스위치를 먼저 끄고, 켤 때는 전략을 바꾼 뒤 마지막에 켠다. 전략을 끄지 않는다(Unleash 8은 끈 전략도 SDK에 내려 준다).
+        시험 이름을 모두 비우면 어떤 작업에도 없는 이름 `-` 하나를 남긴다.
+        Unleash 이벤트 로그에는 사용자 `admin-page`로, Backend 로그에는 운영자 이름으로 남는다. 쓰기 권한이 있는 운영자만 쓸 수 있다.
       requestBody:
         required: true
         content:
@@ -303,22 +300,30 @@ paths:
             schema:
               type: object
               additionalProperties: false
+              required: [changes]
               properties:
-                enabled: { type: boolean, description: "false = 되돌리기 (모든 작업 기존 기준)" }
-                testNames:
+                changes:
                   type: array
-                  maxItems: 20
-                  items: { type: string, pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" }
-                rollout: { type: integer, minimum: 0, maximum: 100, description: "일반 작업 중 신규 기준 비율 %" }
+                  minItems: 1
+                  maxItems: 50
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [key]
+                    properties:
+                      key: { type: string, example: recovery.straggler_policy }
+                      enabled: { type: boolean, description: "false = 되돌리기 (모든 작업 baseline)" }
+                      test: { $ref: "#/components/schemas/AudienceChange" }
+                      production: { $ref: "#/components/schemas/AudienceChange" }
       responses:
         "200":
-          description: 바뀐 뒤 상태
+          description: 적용 뒤 전체 목록
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/AdminCriterion" }
+              schema: { $ref: "#/components/schemas/AdminRecoveryCriteria" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
-        "409": { description: "Admin 토큰 미설정(FLAGS_DISABLED) 또는 ADR-55 형식이 아닌 플래그(MISCONFIGURED)" }
+        "409": { description: "Admin 토큰 미설정(FLAGS_DISABLED), 설정에 없는 플래그(MISSING_TEXT), ADR-55 형식이 아닌 플래그(MISCONFIGURED)" }
         "502": { $ref: "#/components/responses/BadGateway" }
   /api/admin/gpus:
     get:
@@ -1653,19 +1658,46 @@ components:
         criteria:
           type: array
           items: { $ref: "#/components/schemas/AdminCriterion" }
+    CriterionOption:
+      type: object
+      required: [name, label, text]
+      properties:
+        name: { type: string, description: "Unleash variant 이름 = 복구 컨트롤러 기준 이름", example: candidate }
+        label: { type: string, example: 120초 }
+        text: { type: string }
+    Audience:
+      type: object
+      required: [rollout, selected]
+      properties:
+        rollout: { type: integer, minimum: 0, maximum: 100, description: "이 대상 중 고른 기준을 받는 비율 %, 나머지는 baseline" }
+        selected: { type: array, items: { type: string }, description: "고른 기준 이름, 1/n씩" }
+        testNames: { type: array, items: { type: string }, description: "test만: 시험 이름 (devoops/ff-test)" }
+    AudienceChange:
+      type: object
+      additionalProperties: false
+      properties:
+        rollout: { type: integer, minimum: 0, maximum: 100 }
+        selected: { type: array, maxItems: 10, items: { type: string } }
+        testNames:
+          type: array
+          maxItems: 20
+          description: test만
+          items: { type: string, pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" }
     AdminCriterion:
       type: object
-      required: [key, state, enabled, testNames, rollout, events]
+      required: [key, options, state, enabled, test, production, events]
       properties:
         key: { type: string, example: recovery.straggler_policy }
         title: { type: string }
-        baseline: { type: string }
-        candidate: { type: string }
+        options:
+          type: array
+          description: 기준 목록, 화면 순서 (if / else if / else). baseline이 기본값
+          items: { $ref: "#/components/schemas/CriterionOption" }
         state: { type: string, enum: [ok, misconfigured, missing_flag, missing_text] }
         problem: { type: string }
         enabled: { type: boolean }
-        testNames: { type: array, items: { type: string } }
-        rollout: { type: integer }
+        test: { $ref: "#/components/schemas/Audience" }
+        production: { $ref: "#/components/schemas/Audience" }
         createdAt: { type: string, format: date-time }
         expiresAt: { type: string, format: date-time, description: "만든 날 + 40일 (ADR-55 6절)" }
         events:
@@ -1693,10 +1725,11 @@ components:
             required: [key, assigned]
             properties:
               key: { type: string, example: recovery.straggler_policy }
-              assigned: { type: string, enum: [baseline, candidate] }
+              assigned: { type: string, description: "기준 이름 (baseline · candidate · …)", example: candidate }
               title: { type: string, example: 스트래글러 자동 이전 }
-              baseline: { type: string, description: 기존 기준 한 줄 }
-              candidate: { type: string, description: 신규 기준 한 줄 }
+              options: { type: array, items: { $ref: "#/components/schemas/CriterionOption" } }
+              baseline: { type: string, description: baseline 기준 한 줄 (GPU-439 이전 화면용) }
+              candidate: { type: string, description: candidate 기준 한 줄 (GPU-439 이전 화면용) }
         lastRecoveryStatus:
           type: string
           enum: [available, not_recorded, no_recovery, unavailable, identity_mismatch]
@@ -1707,7 +1740,7 @@ components:
             recoveryId: { type: string }
             criteria:
               type: object
-              additionalProperties: { type: string, enum: [baseline, candidate] }
+              additionalProperties: { type: string, description: 기준 이름 }
               example: { recovery.straggler_policy: candidate }
     TimelineEntry:
       type: object

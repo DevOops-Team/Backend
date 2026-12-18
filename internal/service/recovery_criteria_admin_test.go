@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -66,115 +67,157 @@ func adr55Flag(enabled bool, names []string, rollout string) model.UnleashFlag {
 		}}
 }
 
+// adminService uses the embedded settings plus a third straggler criterion "fast".
 func adminService(t *testing.T, admin CriteriaAdmin) *JobService {
 	cfg, err := settings.Load("")
 	if err != nil {
 		t.Fatal(err)
 	}
+	text := cfg.RecoveryCriteria[stragglerFlag]
+	text.Criteria = append(slices.Clone(text.Criteria), settings.CriterionOption{Name: "fast", Label: "60초", Text: "60초 이상"})
+	cfg.RecoveryCriteria = map[string]settings.CriterionText{stragglerFlag: text}
 	return NewJobService(Config{Settings: cfg, UnleashUIURL: "http://172.30.0.21:30881"}, Deps{CriteriaAdmin: admin})
 }
 
+func ptr[T any](v T) *T { return &v }
+
 func TestAdminRecoveryCriteriaLists(t *testing.T) {
-	admin := &fakeAdmin{flags: map[string]model.UnleashFlag{
-		stragglerFlag:      adr55Flag(true, []string{"straggler-v2"}, "10"),
-		"recovery.no_text": adr55Flag(false, []string{"x"}, "0"),
-	}}
-	admin.flags["recovery.no_text"] = func() model.UnleashFlag { f := admin.flags["recovery.no_text"]; f.Key = "recovery.no_text"; return f }()
-	got, err := adminService(t, admin).AdminRecoveryCriteria(t.Context())
+	legacy := adr55Flag(true, []string{"straggler-v2"}, "10")
+	legacy.Strategies[0].Disabled = true // Unleash 8 still serves it: shown as it acts
+	noText := adr55Flag(false, []string{"x"}, "0")
+	noText.Key = "recovery.no_text"
+	admin := &fakeAdmin{flags: map[string]model.UnleashFlag{stragglerFlag: legacy, noText.Key: noText}}
+	got, err := adminService(t, admin).AdminRecoveryCriteria(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.Status != "available" || got.UnleashURL == "" || len(got.Criteria) != 2 {
 		t.Fatalf("got %+v", got)
 	}
-	c := got.Criteria[1] // sorted: recovery.no_text, recovery.straggler_policy
-	if c.Key != stragglerFlag || c.State != "ok" || !c.Enabled || c.Rollout != 10 || len(c.TestNames) != 1 || c.Title == "" ||
-		c.ExpiresAt.Sub(*c.CreatedAt) != 40*24*time.Hour || len(c.Events) != 1 {
-		t.Errorf("straggler = %+v", c)
-	}
+	c := got.Criteria[1]
 	if got.Criteria[0].State != "missing_text" {
-		t.Errorf("a flag without settings text = %s", got.Criteria[0].State)
+		t.Errorf("no_text state %q", got.Criteria[0].State)
 	}
-
-	empty := adminService(t, &fakeAdmin{flags: map[string]model.UnleashFlag{}})
-	got, _ = empty.AdminRecoveryCriteria(t.Context())
-	if len(got.Criteria) != 1 || got.Criteria[0].State != "missing_flag" {
-		t.Errorf("a described criterion without a flag = %+v", got.Criteria)
+	if c.State != "ok" || len(c.Options) != 3 || c.Options[0].Name != "baseline" || !c.Enabled {
+		t.Fatalf("straggler %+v", c)
 	}
-	got, _ = adminService(t, nil).AdminRecoveryCriteria(t.Context())
-	if got.Status != "disabled" || got.Criteria == nil {
-		t.Errorf("no admin client = %+v", got)
+	// strategies without variants (before GPU-439) hand out candidate
+	if !slices.Equal(c.Test.TestNames, []string{"straggler-v2"}) || c.Test.Rollout != 100 || !slices.Equal(c.Test.Selected, []string{"candidate"}) ||
+		c.Production.Rollout != 10 || !slices.Equal(c.Production.Selected, []string{"candidate"}) {
+		t.Errorf("audiences %+v %+v", c.Test, c.Production)
+	}
+	if c.ExpiresAt == nil || !c.ExpiresAt.Equal(time.Date(2027, 1, 27, 0, 0, 0, 0, time.UTC)) || len(c.Events) != 1 {
+		t.Errorf("expiry/events %v %v", c.ExpiresAt, c.Events)
 	}
 }
 
-func TestUpdateRecoveryCriterion(t *testing.T) {
-	ptr := func(v int) *int { return &v }
-	on, off := true, false
-	names := func(v ...string) *[]string { return &v }
+func TestAdminRecoveryCriteriaMissingFlagAndDisabled(t *testing.T) {
+	got, err := adminService(t, &fakeAdmin{flags: map[string]model.UnleashFlag{}}).AdminRecoveryCriteria(context.Background())
+	if err != nil || len(got.Criteria) != 1 || got.Criteria[0].State != "missing_flag" || len(got.Criteria[0].Options) != 3 {
+		t.Fatalf("got %+v %v", got, err)
+	}
+	cfg, _ := settings.Load("")
+	off, _ := NewJobService(Config{Settings: cfg}, Deps{}).AdminRecoveryCriteria(context.Background())
+	if off.Status != "disabled" {
+		t.Errorf("status %q", off.Status)
+	}
+}
 
-	t.Run("turn on with new test names and a rollout: strategies first, switch last", func(t *testing.T) {
-		admin := &fakeAdmin{flags: map[string]model.UnleashFlag{stragglerFlag: adr55Flag(false, []string{"straggler-v2"}, "0")}}
-		got, err := adminService(t, admin).UpdateRecoveryCriterion(t.Context(), stragglerFlag, "op",
-			model.CriterionUpdate{Enabled: &on, TestNames: names(" straggler-v3", "straggler-v2", "straggler-v3"), Rollout: ptr(30)})
-		if err != nil {
-			t.Fatal(err)
+func TestApplyRecoveryCriteriaSplitsSelectedCriteriaEvenly(t *testing.T) {
+	admin := &fakeAdmin{flags: map[string]model.UnleashFlag{stragglerFlag: adr55Flag(false, []string{"straggler-v2"}, "0")}}
+	got, err := adminService(t, admin).ApplyRecoveryCriteria(context.Background(), "admin", model.CriteriaApply{Changes: []model.CriterionChange{{
+		Key: stragglerFlag, Enabled: ptr(true),
+		Test:       &model.AudienceChange{Selected: &[]string{"candidate", "fast", "baseline"}, TestNames: &[]string{"straggler-v3", "straggler-v2"}},
+		Production: &model.AudienceChange{Rollout: ptr(30), Selected: &[]string{"fast"}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(admin.calls, ",") != "put 시험 라벨,put 운영 비율,on" {
+		t.Errorf("calls %v (on must come last)", admin.calls)
+	}
+	test := admin.flags[stragglerFlag].Strategies[0]
+	var weights []int
+	for _, v := range test.Variants {
+		weights = append(weights, v.Weight)
+		if v.Stickiness != "jobId" || v.WeightType != "variable" {
+			t.Errorf("variant %+v", v)
 		}
-		if strings.Join(admin.calls, ",") != "put 시험 라벨,put 운영 비율,on" {
-			t.Errorf("calls = %v", admin.calls)
-		}
-		if !got.Enabled || got.Rollout != 30 || strings.Join(got.TestNames, ",") != "straggler-v2,straggler-v3" {
-			t.Errorf("after = %+v", got)
-		}
-	})
-	t.Run("turn off goes first", func(t *testing.T) {
-		admin := &fakeAdmin{flags: map[string]model.UnleashFlag{stragglerFlag: adr55Flag(true, []string{"a"}, "50")}}
-		if _, err := adminService(t, admin).UpdateRecoveryCriterion(t.Context(), stragglerFlag, "op",
-			model.CriterionUpdate{Enabled: &off, Rollout: ptr(0)}); err != nil {
-			t.Fatal(err)
-		}
-		if strings.Join(admin.calls, ",") != "off,put 운영 비율" {
-			t.Errorf("calls = %v", admin.calls)
-		}
-	})
-	t.Run("no test names stops the label strategy and keeps the last names", func(t *testing.T) {
-		admin := &fakeAdmin{flags: map[string]model.UnleashFlag{stragglerFlag: adr55Flag(true, []string{"a"}, "0")}}
-		got, err := adminService(t, admin).UpdateRecoveryCriterion(t.Context(), stragglerFlag, "op", model.CriterionUpdate{TestNames: names()})
-		if err != nil {
-			t.Fatal(err)
-		}
-		st := admin.flags[stragglerFlag].Strategies[0]
-		if !st.Disabled || st.Constraints[0].Values[0] != "a" || len(got.TestNames) != 0 {
-			t.Errorf("label strategy %+v, test names %v", st, got.TestNames)
-		}
-	})
-	t.Run("rejects", func(t *testing.T) {
-		bad := adr55Flag(true, []string{"a"}, "0")
-		bad.Strategies = append(bad.Strategies, model.UnleashStrategy{ID: "s3", Name: "default", Title: "전부"})
-		admin := &fakeAdmin{flags: map[string]model.UnleashFlag{stragglerFlag: adr55Flag(true, []string{"a"}, "0"), "recovery.bad": bad}}
-		svc := adminService(t, admin)
-		for name, c := range map[string]struct {
-			key  string
-			upd  model.CriterionUpdate
-			kind Kind
-		}{
-			"nothing":        {stragglerFlag, model.CriterionUpdate{}, KindInvalid},
-			"rollout 101":    {stragglerFlag, model.CriterionUpdate{Rollout: ptr(101)}, KindInvalid},
-			"bad test name":  {stragglerFlag, model.CriterionUpdate{TestNames: names("Bad Name")}, KindInvalid},
-			"other flag":     {"payments.x", model.CriterionUpdate{Enabled: &on}, KindInvalid},
-			"unknown flag":   {"recovery.gone", model.CriterionUpdate{Enabled: &on}, KindNotFound},
-			"extra strategy": {"recovery.bad", model.CriterionUpdate{Rollout: ptr(10)}, KindConflict},
-		} {
-			_, err := svc.UpdateRecoveryCriterion(t.Context(), c.key, "op", c.upd)
-			var se *Error
-			if !errors.As(err, &se) || se.Kind != c.kind {
-				t.Errorf("%s: err = %v, want kind %v", name, err, c.kind)
+	}
+	if !slices.Equal(weights, []int{334, 333, 333}) || test.Parameters["stickiness"] != "jobId" ||
+		!slices.Equal(test.Constraints[0].Values, []string{"straggler-v2", "straggler-v3"}) {
+		t.Errorf("test strategy %+v", test)
+	}
+	c := got.Criteria[0]
+	if !c.Enabled || !slices.Equal(c.Test.Selected, []string{"candidate", "fast", "baseline"}) || c.Production.Rollout != 30 ||
+		!slices.Equal(c.Production.Selected, []string{"fast"}) {
+		t.Errorf("after %+v", c)
+	}
+}
+
+func TestApplyRecoveryCriteriaEmptyChoices(t *testing.T) {
+	admin := &fakeAdmin{flags: map[string]model.UnleashFlag{stragglerFlag: adr55Flag(true, []string{"straggler-v2"}, "50")}}
+	got, err := adminService(t, admin).ApplyRecoveryCriteria(context.Background(), "admin", model.CriteriaApply{Changes: []model.CriterionChange{{
+		Key: stragglerFlag, Enabled: ptr(false),
+		Test:       &model.AudienceChange{TestNames: &[]string{}},
+		Production: &model.AudienceChange{Selected: &[]string{}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if admin.calls[0] != "off" {
+		t.Errorf("off must come first: %v", admin.calls)
+	}
+	test, roll := admin.flags[stragglerFlag].Strategies[0], admin.flags[stragglerFlag].Strategies[1]
+	// never switched off (Unleash 8 serves disabled strategies); no test = a name no job can carry
+	if test.Disabled || !slices.Equal(test.Constraints[0].Values, []string{"-"}) || roll.Parameters["rollout"] != "50" {
+		t.Errorf("strategies %+v %+v", test, roll)
+	}
+	c := got.Criteria[0]
+	if len(c.Test.TestNames) != 0 || !slices.Equal(c.Production.Selected, []string{"baseline"}) || c.Enabled {
+		t.Errorf("after %+v", c)
+	}
+}
+
+func TestApplyRecoveryCriteriaRejectsBeforeWriting(t *testing.T) {
+	odd := adr55Flag(true, []string{"x"}, "0")
+	odd.Strategies = append(odd.Strategies, model.UnleashStrategy{ID: "s3", Name: "default", Title: "", Disabled: true})
+	odd.Key = "recovery.odd"
+	cases := map[string]model.CriterionChange{
+		"not recovery":    {Key: "other.flag", Enabled: ptr(true)},
+		"nothing":         {Key: stragglerFlag},
+		"rollout":         {Key: stragglerFlag, Production: &model.AudienceChange{Rollout: ptr(101)}},
+		"unknown":         {Key: stragglerFlag, Production: &model.AudienceChange{Selected: &[]string{"nope"}}},
+		"bad name":        {Key: stragglerFlag, Test: &model.AudienceChange{TestNames: &[]string{"Bad Name"}}},
+		"names in prod":   {Key: stragglerFlag, Production: &model.AudienceChange{TestNames: &[]string{"a"}}},
+		"no text":         {Key: "recovery.odd", Enabled: ptr(true)},
+		"unknown variant": {Key: stragglerFlag, Enabled: ptr(true)},
+	}
+	for name, ch := range cases {
+		t.Run(name, func(t *testing.T) {
+			flag := adr55Flag(true, []string{"x"}, "0")
+			if name == "unknown variant" {
+				flag.Strategies[1].Variants = []model.UnleashVariant{{Name: "gone"}}
 			}
-		}
-		if len(admin.calls) != 0 {
-			t.Errorf("rejected updates changed Unleash: %v", admin.calls)
-		}
-		if _, err := adminService(t, nil).UpdateRecoveryCriterion(t.Context(), stragglerFlag, "op", model.CriterionUpdate{Enabled: &on}); err == nil {
-			t.Error("no admin client must refuse")
-		}
-	})
+			admin := &fakeAdmin{flags: map[string]model.UnleashFlag{stragglerFlag: flag, "recovery.odd": odd}}
+			// the valid first change must not be written either
+			req := model.CriteriaApply{Changes: []model.CriterionChange{{Key: stragglerFlag, Enabled: ptr(false)}, ch}}
+			if ch.Key == stragglerFlag {
+				req.Changes = []model.CriterionChange{ch}
+			}
+			if _, err := adminService(t, admin).ApplyRecoveryCriteria(context.Background(), "admin", req); err == nil {
+				t.Fatal("accepted")
+			}
+			if len(admin.calls) != 0 {
+				t.Errorf("wrote %v", admin.calls)
+			}
+		})
+	}
+	cfg, _ := settings.Load("")
+	_, err := NewJobService(Config{Settings: cfg}, Deps{}).ApplyRecoveryCriteria(context.Background(), "a",
+		model.CriteriaApply{Changes: []model.CriterionChange{{Key: stragglerFlag, Enabled: ptr(true)}}})
+	var e *Error
+	if !errors.As(err, &e) || e.Code != "FLAGS_DISABLED" {
+		t.Errorf("no client: %v", err)
+	}
 }

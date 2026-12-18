@@ -1,8 +1,9 @@
 package model
 
 // Failure-judgment criteria of the recovery controller (ADR-55). Each Unleash flag recovery.<name> picks, per job,
-// the current criterion (baseline) or the new one (candidate): by the test label devoops/ff-test or by a
-// percentage of jobs (stickiness jobId).
+// one of its named criteria (the variant name, GPU-439) or the current one (baseline): by the test label
+// devoops/ff-test or by a percentage of jobs (stickiness jobId). candidate is what a strategy without variants
+// (flags made before GPU-439) means.
 const (
 	CriterionBaseline  = "baseline"
 	CriterionCandidate = "candidate"
@@ -23,17 +24,19 @@ type RecoveryCriteria struct {
 	LastRecovery       *CriteriaUse `json:"lastRecovery,omitempty"`
 }
 
-// CriterionAssignment is one flag for one job. Title · Baseline · Candidate are the screen texts from the
-// settings recovery_criteria (empty for a flag the settings do not describe yet).
+// CriterionAssignment is one flag for one job. Title · Options are the screen texts from the settings
+// recovery_criteria (empty for a flag the settings do not describe yet). Baseline · Candidate repeat the texts
+// of those two criteria for screens made before GPU-439.
 type CriterionAssignment struct {
-	Key       string `json:"key"`
-	Assigned  string `json:"assigned"` // baseline · candidate
-	Title     string `json:"title,omitempty"`
-	Baseline  string `json:"baseline,omitempty"`
-	Candidate string `json:"candidate,omitempty"`
+	Key       string            `json:"key"`
+	Assigned  string            `json:"assigned"` // criterion name: baseline · candidate · …
+	Title     string            `json:"title,omitempty"`
+	Options   []CriterionOption `json:"options,omitempty"`
+	Baseline  string            `json:"baseline,omitempty"`
+	Candidate string            `json:"candidate,omitempty"`
 }
 
-// CriteriaUse is what the recovery controller froze in its recovery record: flag key → baseline · candidate.
+// CriteriaUse is what the recovery controller froze in its recovery record: flag key → criterion name.
 type CriteriaUse struct {
 	RecoveryID string            `json:"recoveryId"`
 	Criteria   map[string]string `json:"criteria"`

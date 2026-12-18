@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/DevOops-Team/Backend/internal/model"
+	"github.com/Unleash/unleash-go-sdk/v5/api"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
@@ -68,5 +69,24 @@ func TestLastRecoveryCriteria(t *testing.T) {
 				t.Errorf("got %s %+v, want %s", status, use, c.want)
 			}
 		})
+	}
+}
+
+// GPU-439: read a variant the way the recovery controller does.
+func TestCriterionOf(t *testing.T) {
+	cases := []struct {
+		v    *api.Variant
+		want string
+	}{
+		{nil, model.CriterionBaseline},
+		{&api.Variant{Name: "disabled", FeatureEnabled: false}, model.CriterionBaseline},
+		{&api.Variant{Name: "disabled", FeatureEnabled: true}, model.CriterionCandidate},
+		{&api.Variant{Name: "fast", Enabled: true, FeatureEnabled: true}, "fast"},
+		{&api.Variant{Name: "Bad Name", Enabled: true, FeatureEnabled: true}, model.CriterionBaseline},
+	}
+	for _, c := range cases {
+		if got := criterionOf(c.v); got != c.want {
+			t.Errorf("%+v: got %s want %s", c.v, got, c.want)
+		}
 	}
 }
