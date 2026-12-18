@@ -2,6 +2,7 @@ package repository
 
 import (
 	"net/http"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -10,13 +11,14 @@ import (
 
 	"github.com/DevOops-Team/Backend/internal/model"
 	unleash "github.com/Unleash/unleash-go-sdk/v5"
+	"github.com/Unleash/unleash-go-sdk/v5/api"
 	ucontext "github.com/Unleash/unleash-go-sdk/v5/context"
 )
 
 // CriteriaFlagPrefix selects the recovery-controller failure-judgment flags (ADR-55).
 const CriteriaFlagPrefix = "recovery."
 
-// Flags answers which criterion (baseline · candidate) each recovery flag gives a job right now, with the same
+// Flags answers which criterion each recovery flag gives a job right now, with the same
 // Unleash context the recovery controller sends (jobId · ffTest), so the job screen shows what a fault would use.
 // Read-only: a Backend API token cannot change flags.
 type Flags struct {
@@ -61,14 +63,27 @@ func (f *Flags) Assign(jobID, testName string) ([]model.CriterionAssignment, boo
 		if !strings.HasPrefix(feature.Name, CriteriaFlagPrefix) {
 			continue
 		}
-		assigned := model.CriterionBaseline
-		if f.client.IsEnabled(feature.Name, unleash.WithContext(ctx), unleash.WithFallback(false)) {
-			assigned = model.CriterionCandidate
-		}
-		out = append(out, model.CriterionAssignment{Key: feature.Name, Assigned: assigned})
+		v := f.client.GetVariant(feature.Name, unleash.WithVariantContext(ctx))
+		out = append(out, model.CriterionAssignment{Key: feature.Name, Assigned: criterionOf(v)})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
 	return out, true
+}
+
+var criterionName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+
+// criterionOf reads a variant the way the recovery controller does (integrations/feature_flags.py): flag off or
+// no strategy matched = baseline, a strategy without variants = candidate, otherwise the variant name.
+func criterionOf(v *api.Variant) string {
+	switch {
+	case v == nil || !v.FeatureEnabled:
+		return model.CriterionBaseline
+	case !v.Enabled:
+		return model.CriterionCandidate
+	case criterionName.MatchString(v.Name):
+		return v.Name
+	}
+	return model.CriterionBaseline
 }
 
 func (f *Flags) Close() {

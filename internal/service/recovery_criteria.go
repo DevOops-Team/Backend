@@ -63,7 +63,13 @@ func (s *JobService) RecoveryCriteria(ctx context.Context, id string) (model.Rec
 	}
 	for i := range flags {
 		if text, ok := s.cfg.Settings.RecoveryCriteria[flags[i].Key]; ok {
-			flags[i].Title, flags[i].Baseline, flags[i].Candidate = text.Title, text.Baseline, text.Candidate
+			flags[i].Title, flags[i].Options = text.Title, options(text)
+			if o, ok := text.Option(model.CriterionBaseline); ok {
+				flags[i].Baseline = o.Text
+			}
+			if o, ok := text.Option(model.CriterionCandidate); ok {
+				flags[i].Candidate = o.Text
+			}
 		}
 	}
 	out.Flags = flags

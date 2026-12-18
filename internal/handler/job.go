@@ -145,17 +145,17 @@ func (h *jobHandler) adminRecoveryCriteria(c *gin.Context) {
 	c.JSON(http.StatusOK, out)
 }
 
-// updateRecoveryCriterion changes one flag's switch · test names · rollout. The operator Guard already
-// required write permission for PATCH; the operator name goes to the log.
-func (h *jobHandler) updateRecoveryCriterion(c *gin.Context) {
+// applyRecoveryCriteria is the Admin page's 「적용」: switches · criteria · rollouts · test names of every changed
+// flag (GPU-439). The operator Guard already required write permission for POST; the operator name goes to the log.
+func (h *jobHandler) applyRecoveryCriteria(c *gin.Context) {
 	dec := json.NewDecoder(io.LimitReader(c.Request.Body, 64<<10))
 	dec.DisallowUnknownFields()
-	var upd model.CriterionUpdate
-	if err := dec.Decode(&upd); err != nil {
+	var req model.CriteriaApply
+	if err := dec.Decode(&req); err != nil {
 		bad(c, "invalid JSON: "+err.Error())
 		return
 	}
-	out, err := h.jobs.UpdateRecoveryCriterion(c.Request.Context(), c.Param("key"), c.GetString(operator.IdentityKey), upd)
+	out, err := h.jobs.ApplyRecoveryCriteria(c.Request.Context(), c.GetString(operator.IdentityKey), req)
 	if err != nil {
 		fail(c, err)
 		return

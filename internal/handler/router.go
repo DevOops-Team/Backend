@@ -40,7 +40,7 @@ type JobService interface {
 	Restart(ctx context.Context, id string) error
 	RecoveryCriteria(ctx context.Context, id string) (model.RecoveryCriteria, error)
 	AdminRecoveryCriteria(ctx context.Context) (model.AdminRecoveryCriteria, error)
-	UpdateRecoveryCriterion(ctx context.Context, key, actor string, upd model.CriterionUpdate) (model.AdminCriterion, error)
+	ApplyRecoveryCriteria(ctx context.Context, actor string, req model.CriteriaApply) (model.AdminRecoveryCriteria, error)
 }
 
 // NewRouter wires middleware and routes. The API routes must match api/openapi.yaml
@@ -89,7 +89,7 @@ func NewRouterWithOperator(jobs JobService, allowedOrigin string, holds HoldCont
 	r.GET("/api/admin/incidents/:eventId/logs", h.adminIncidentLogs)
 	r.GET("/api/admin/gpus", h.adminGPU)
 	r.GET("/api/admin/recovery-criteria", h.adminRecoveryCriteria)
-	r.PATCH("/api/admin/recovery-criteria/:key", h.updateRecoveryCriterion)
+	r.POST("/api/admin/recovery-criteria/apply", h.applyRecoveryCriteria)
 	r.GET("/api/admin/holds/:eventId", holds.protect, holds.get)
 	r.POST("/api/admin/holds/:eventId/requests", holds.protect, holds.request)
 	r.GET("/api/jobs/:id/files", h.files)
