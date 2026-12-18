@@ -22,7 +22,12 @@ type Config struct {
 	// (ADR-55). Either empty = flags "disabled".
 	UnleashURL   string
 	UnleashToken string
-	FencingTable string // FENCING_TABLE: generation · owner · approved checkpoint (ADR-6)
+	// UNLEASH_ADMIN_URL (no /api) · UNLEASH_ADMIN_TOKEN (Editor user admin-page PAT): Admin 복구 판단 기준 페이지
+	// (GPU-438). UNLEASH_UI_URL: link to the Unleash screen. Either of the first two empty = page "disabled".
+	UnleashAdminURL   string
+	UnleashAdminToken string
+	UnleashUIURL      string
+	FencingTable      string // FENCING_TABLE: generation · owner · approved checkpoint (ADR-6)
 	// KAFKA_BOOTSTRAP: brokers for job.lifecycle ("host:port,..."): the backend publishes job.submitted.
 	// Empty = no events (local runs). Also passed to the ckpt-sidecar in the JobSet.
 	HoldControlsEnabled bool // HOLD_CONTROL_ENABLED: PostgreSQL read + Kafka commands only
@@ -68,6 +73,9 @@ func Load(getenv func(string) string) (Config, error) {
 		RecoveryTable:       get("RECOVERY_TABLE", "devoops-prod-recovery"),
 		UnleashURL:          strings.TrimSpace(getenv("UNLEASH_URL")),
 		UnleashToken:        strings.TrimSpace(getenv("UNLEASH_API_TOKEN")),
+		UnleashAdminURL:     strings.TrimSpace(getenv("UNLEASH_ADMIN_URL")),
+		UnleashAdminToken:   strings.TrimSpace(getenv("UNLEASH_ADMIN_TOKEN")),
+		UnleashUIURL:        strings.TrimSpace(getenv("UNLEASH_UI_URL")),
 		FencingTable:        get("FENCING_TABLE", "devoops-prod-fencing"),
 		KafkaBootstrap:      getenv("KAFKA_BOOTSTRAP"),
 		HoldControlsEnabled: get("HOLD_CONTROL_ENABLED", "false") == "true",

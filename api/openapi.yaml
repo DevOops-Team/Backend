@@ -262,6 +262,64 @@ paths:
         '403': { description: Root and same-origin required }
         '409': { description: Version conflict or account missing }
         '503': { description: Account store unavailable }
+  /api/admin/recovery-criteria:
+    get:
+      tags: [admin]
+      summary: 복구 판단 기준 플래그 목록 (Admin, GPU-438)
+      security: [{ OperatorSession: [] }]
+      operationId: listAdminRecoveryCriteria
+      description: |
+        ADR-55의 Unleash 플래그 `recovery.*`와 Backend 설정 `recovery_criteria`를 합쳐 보여 준다.
+        Unleash에만 있는 플래그는 `missing_text`, 설정에만 있는 기준은 `missing_flag`로 나온다.
+        전략이 「시험 라벨」 · 「운영 비율」 두 개가 아니면 `misconfigured`이고, 이 페이지에서는 바꾸지 않는다.
+        Admin 토큰이 설정되지 않았으면 `status: disabled`와 빈 목록을 준다.
+      responses:
+        "200":
+          description: 기준 목록
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminRecoveryCriteria" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+  /api/admin/recovery-criteria/{key}:
+    patch:
+      tags: [admin]
+      summary: 복구 판단 기준 하나의 켜기 · 시험 라벨 · 운영 비율 변경 (Admin, GPU-438)
+      security: [{ OperatorSession: [] }]
+      operationId: updateAdminRecoveryCriterion
+      description: |
+        보낸 필드만 바꾼다. 끌 때는 스위치를 먼저 끄고, 켤 때는 전략을 바꾼 뒤 마지막에 켠다.
+        시험 라벨을 비우면 「시험 라벨」 전략을 멈추고, 마지막 이름은 남겨 둔다.
+        Unleash 이벤트 로그에는 사용자 `admin-page`로 남고, Backend 로그에는 운영자 이름이 함께 남는다.
+        쓰기 권한이 있는 운영자만 쓸 수 있다.
+      parameters:
+        - in: path
+          name: key
+          required: true
+          schema: { type: string, example: recovery.straggler_policy }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                enabled: { type: boolean, description: "false = 되돌리기 (모든 작업 기존 기준)" }
+                testNames:
+                  type: array
+                  maxItems: 20
+                  items: { type: string, pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" }
+                rollout: { type: integer, minimum: 0, maximum: 100, description: "일반 작업 중 신규 기준 비율 %" }
+      responses:
+        "200":
+          description: 바뀐 뒤 상태
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminCriterion" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "Admin 토큰 미설정(FLAGS_DISABLED) 또는 ADR-55 형식이 아닌 플래그(MISCONFIGURED)" }
+        "502": { $ref: "#/components/responses/BadGateway" }
   /api/admin/gpus:
     get:
       tags: [admin]
@@ -1586,6 +1644,38 @@ components:
         nodeName: { type: string }
         updatedAt: { type: string, format: date-time }
 
+    AdminRecoveryCriteria:
+      type: object
+      required: [status, criteria]
+      properties:
+        status: { type: string, enum: [available, disabled] }
+        unleashUrl: { type: string, description: "Unleash 화면 주소 (내부망)" }
+        criteria:
+          type: array
+          items: { $ref: "#/components/schemas/AdminCriterion" }
+    AdminCriterion:
+      type: object
+      required: [key, state, enabled, testNames, rollout, events]
+      properties:
+        key: { type: string, example: recovery.straggler_policy }
+        title: { type: string }
+        baseline: { type: string }
+        candidate: { type: string }
+        state: { type: string, enum: [ok, misconfigured, missing_flag, missing_text] }
+        problem: { type: string }
+        enabled: { type: boolean }
+        testNames: { type: array, items: { type: string } }
+        rollout: { type: integer }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time, description: "만든 날 + 40일 (ADR-55 6절)" }
+        events:
+          type: array
+          items:
+            type: object
+            properties:
+              type: { type: string }
+              by: { type: string }
+              at: { type: string, format: date-time }
     RecoveryCriteria:
       type: object
       required: [jobId, flagStatus, flags, lastRecoveryStatus]
