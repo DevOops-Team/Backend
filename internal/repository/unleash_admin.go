@@ -150,8 +150,8 @@ func (u *UnleashAdmin) UpdateStrategy(ctx context.Context, key string, s model.U
 	if s.Constraints == nil {
 		s.Constraints = []model.UnleashConstraint{}
 	}
-	if len(s.Variants) == 0 {
-		s.Variants = json.RawMessage("[]")
+	if s.Variants == nil {
+		s.Variants = []model.UnleashVariant{}
 	}
 	return u.do(ctx, http.MethodPut, featurePath(key)+"/environments/"+unleashEnvironment+"/strategies/"+url.PathEscape(s.ID), s, nil)
 }

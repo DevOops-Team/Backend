@@ -124,17 +124,20 @@ Gitops는 이전 GPU 현황 전용 관리 클러스터 nodes/pods ClusterRole/Bi
 
 ## 복구 판단 기준 (ADR-55 · GPU-437)
 
-복구 컨트롤러의 장애 판단 기준은 Unleash 플래그 `recovery.<기준>`이 작업마다 기존(`baseline`) · 신규(`candidate`) 중 하나로 정한다. 시험 라벨 전략(`ffTest`)과 운영 비율 전략(stickiness `jobId`)이 함께 걸린다.
+복구 컨트롤러의 장애 판단 기준은 Unleash 플래그 `recovery.<판단>`이 작업마다 그 판단의 기준 중 하나로 정한다. 시험 라벨 전략(`ffTest`)과 운영 비율 전략(stickiness `jobId`)이 함께 걸린다.
+기준은 여러 개일 수 있다(GPU-439). 맞은 전략의 variant 이름이 기준 이름이고, 플래그가 꺼졌거나 어느 전략에도 안 맞으면 `baseline`이다. variant 없는 전략(이전 플래그)은 `candidate`로 읽는다.
 
 - 제출: spec `ff_test`(소문자 · 숫자 · `-`, 63자)는 JobSet 라벨 `devoops/ff-test`와 job.submitted payload `ff_test`가 된다. 클러스터 안 호출(잡 투입기 `--ff-test`)만 쓸 수 있다. Traefik을 거친 요청(`X-Forwarded-For`)에 넣으면 400이다.
 - `GET /api/jobs/{id}/recovery-criteria`: `flags`는 지금 장애가 나면 쓸 기준이다. Backend가 복구 컨트롤러와 같은 조건(`jobId` · `ffTest`)으로 Unleash를 평가한다. `lastRecovery`는 현재 또는 마지막 복구가 복구 기록(`event#ID.criteria`)에 고정한 기준이다. 둘이 다르면 `lastRecovery`가 실제로 일어난 일이다.
-- Unleash client API에는 플래그 설명이 없다. 그래서 화면 문구(제목 · 기존 · 신규 한 줄)는 설정 `recovery_criteria`에 플래그 키로 둔다. 새 기준을 만들 때 복구 컨트롤러 코드와 함께 이 문구를 추가하고, 플래그를 폐기할 때 함께 지운다.
+- Unleash client API에는 플래그 설명이 없다. 그래서 화면 문구는 설정 `recovery_criteria`에 플래그 키로 둔다: `title`과 `criteria: [{name, label, text}]`(화면 순서, `baseline` 필수, 2~10개). 기준을 추가할 때 복구 컨트롤러 설정(`straggler_criteria` 등)과 같은 이름으로 넣고, 플래그를 폐기할 때 함께 지운다.
 
-### Admin 페이지 (GPU-438)
+### Admin 페이지 (GPU-438 · GPU-439)
 
-`GET /api/admin/recovery-criteria` · `PATCH /api/admin/recovery-criteria/{key}`는 운영자 인증 뒤에서 플래그의 켜기 · 시험 라벨 · 운영 비율을 바꾼다. 쓰기는 write 권한 운영자만 할 수 있다.
+`GET /api/admin/recovery-criteria`는 플래그마다 기준 목록과 두 대상을 보여 준다. `test`는 「장애 테스트」(시험 라벨 전략), `production`은 「실제 배포」(운영 비율 전략)다. 대상마다 `rollout`%가 고른 기준(`selected`)을 1/n씩 받고, 나머지는 `baseline`이다.
+`POST /api/admin/recovery-criteria/apply`는 화면의 「적용」으로, 바뀐 플래그를 한 번에 바꾼다. 모든 변경을 먼저 검사하고, 하나라도 틀리면 아무것도 쓰지 않는다. 쓰기는 write 권한 운영자만 할 수 있다.
 
-- 전략이 ADR-55 형식(「시험 라벨」 · 「운영 비율」 하나씩, 다른 활성 전략 없음)일 때만 바꾼다. 아니면 `misconfigured`로 보여 주고, 정리는 Unleash 화면에서 한다.
+- 전략이 ADR-55 형식(「시험 라벨」 · 「운영 비율」 하나씩, 다른 전략 없음, variant는 설정에 있는 기준)일 때만 바꾼다. 아니면 `misconfigured`로 보여 주고, 정리는 Unleash 화면에서 한다.
+- 전략을 끄지 않는다. Unleash 8은 끈 전략도 SDK에 켠 것처럼 내려 준다. 시험 이름을 다 빼면 어떤 작업에도 없는 이름 `-`를 남기고, 기준을 다 빼면 `baseline`만 남긴다.
 - 토큰은 Unleash Editor 사용자 `admin-page`의 개인 토큰이다. 플래그는 바꿀 수 있지만 사용자 · 토큰은 못 바꾼다. Unleash 이벤트 로그에는 `admin-page`로 남고, Backend 로그에는 운영자 이름이 함께 남는다.
 - Unleash DB를 새로 만들면 `admin-page` 사용자와 토큰을 다시 만들어 Secret에 넣는다. 개인 토큰은 `INIT_*_API_TOKENS`로 만들 수 없다.
 

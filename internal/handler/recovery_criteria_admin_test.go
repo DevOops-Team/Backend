@@ -15,9 +15,9 @@ type fakeCriteriaAdmin struct {
 	called bool
 }
 
-func (f *fakeCriteriaAdmin) UpdateRecoveryCriterion(context.Context, string, string, model.CriterionUpdate) (model.AdminCriterion, error) {
+func (f *fakeCriteriaAdmin) ApplyRecoveryCriteria(context.Context, string, model.CriteriaApply) (model.AdminRecoveryCriteria, error) {
 	f.called = true
-	return model.AdminCriterion{}, nil
+	return model.AdminRecoveryCriteria{}, nil
 }
 func (f *fakeCriteriaAdmin) AdminRecoveryCriteria(context.Context) (model.AdminRecoveryCriteria, error) {
 	f.called = true
@@ -28,7 +28,7 @@ func (f *fakeCriteriaAdmin) AdminRecoveryCriteria(context.Context) (model.AdminR
 func TestRecoveryCriteriaAdminNeedsAnOperator(t *testing.T) {
 	for _, req := range []*http.Request{
 		httptest.NewRequest(http.MethodGet, "/api/admin/recovery-criteria", nil),
-		httptest.NewRequest(http.MethodPatch, "/api/admin/recovery-criteria/recovery.straggler_policy", strings.NewReader(`{"rollout":100}`)),
+		httptest.NewRequest(http.MethodPost, "/api/admin/recovery-criteria/apply", strings.NewReader(`{"changes":[]}`)),
 	} {
 		jobs := &fakeCriteriaAdmin{}
 		rec := httptest.NewRecorder()

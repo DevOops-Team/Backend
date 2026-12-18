@@ -39,17 +39,40 @@ type Settings struct {
 	// submit screen skips the model · data · train.py steps and submits with spec.dataset, for models too
 	// big to upload from the browser (Qwen2.5-14B ≈ 29.5GB > limits.max_model_bytes).
 	NamedDatasets map[string]NamedDataset `json:"named_datasets,omitempty"`
-	// RecoveryCriteria are the job screen's texts for the recovery controller's failure-judgment flags
-	// (ADR-55), keyed by Unleash flag key. Unleash's client API carries no description, so a new flag adds
-	// its line here together with its candidate code.
+	// RecoveryCriteria are the screen texts for the recovery controller's failure-judgment flags (ADR-55),
+	// keyed by Unleash flag key. Unleash's client API carries no description, so a new criterion adds its
+	// line here together with the recovery controller setting of the same name (GPU-439).
 	RecoveryCriteria map[string]CriterionText `json:"recovery_criteria,omitempty"`
 }
 
-// CriterionText is one flag on the job screen: what is judged and the two criteria in one line each.
+// CriterionText is one flag: what is judged and its criteria in screen order (if / else if / else).
+// Each criterion name is an Unleash variant name; "baseline" is the current criterion and the answer whenever
+// the flag picks nothing else.
 type CriterionText struct {
-	Title     string `json:"title"`
-	Baseline  string `json:"baseline"`
-	Candidate string `json:"candidate"`
+	Title    string            `json:"title"`
+	Criteria []CriterionOption `json:"criteria"`
+}
+
+// CriterionOption is one criterion: label is the short box text, text the full rule in one line.
+type CriterionOption struct {
+	Name  string `json:"name"`
+	Label string `json:"label"`
+	Text  string `json:"text"`
+}
+
+// CriterionBaseline is the criterion every flag falls back to (ADR-55).
+const CriterionBaseline = "baseline"
+
+var criterionName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+
+// Option finds a criterion by name.
+func (t CriterionText) Option(name string) (CriterionOption, bool) {
+	for _, o := range t.Criteria {
+		if o.Name == name {
+			return o, true
+		}
+	}
+	return CriterionOption{}, false
 }
 
 // NamedDataset is datasets/<id>/v<version>/ (manifest.json · model/ · data/ · code/train.py, GPU-200).
@@ -198,6 +221,18 @@ func Load(path string) (Settings, error) {
 
 func (s Settings) check() error {
 	var errs []error
+	for key, t := range s.RecoveryCriteria {
+		seen := map[string]bool{}
+		for _, o := range t.Criteria {
+			if !criterionName.MatchString(o.Name) || seen[o.Name] || o.Label == "" || o.Text == "" {
+				errs = append(errs, fmt.Errorf("recovery_criteria %s: criterion %q needs a unique name (a-z 0-9 _ -, up to 32), label and text", key, o.Name))
+			}
+			seen[o.Name] = true
+		}
+		if t.Title == "" || !seen[CriterionBaseline] || len(t.Criteria) < 2 || len(t.Criteria) > 10 {
+			errs = append(errs, fmt.Errorf("recovery_criteria %s: title and 2~10 criteria including baseline", key))
+		}
+	}
 	if _, ok := s.FinetuneMethods[s.Training.DefaultFinetune]; !ok {
 		errs = append(errs, fmt.Errorf("training.default_finetune %q is not in finetune_methods", s.Training.DefaultFinetune))
 	}
