@@ -38,6 +38,7 @@ type JobService interface {
 	Delete(ctx context.Context, id string) error
 	Stop(ctx context.Context, id string) error
 	Restart(ctx context.Context, id string) error
+	RecoveryCriteria(ctx context.Context, id string) (model.RecoveryCriteria, error)
 }
 
 // NewRouter wires middleware and routes. The API routes must match api/openapi.yaml
@@ -79,6 +80,7 @@ func NewRouterWithOperator(jobs JobService, allowedOrigin string, holds HoldCont
 	r.GET("/api/jobs/:id/events", h.events)
 	r.GET("/api/jobs/:id/loss", h.loss)
 	r.GET("/api/jobs/:id/timeline", h.timeline)
+	r.GET("/api/jobs/:id/recovery-criteria", h.recoveryCriteria)
 	r.GET("/api/jobs/:id/incidents", h.trainingIncidents)
 	r.GET("/api/admin/incidents", h.adminIncidents)
 	r.GET("/api/admin/recovery-jobs", h.adminRecoveryJobs)

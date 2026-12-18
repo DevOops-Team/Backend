@@ -18,7 +18,11 @@ type Config struct {
 	Region        string // AWS_REGION
 	Bucket        string // S3_BUCKET (required): the checkpoint bucket (ADR-14: one bucket for code, datasets, jobs)
 	RecoveryTable string // RECOVERY_TABLE: read-only recovery diagnostics
-	FencingTable  string // FENCING_TABLE: generation · owner · approved checkpoint (ADR-6)
+	// UNLEASH_URL (…/api) · UNLEASH_API_TOKEN (Backend token): failure-judgment flags on the job screen
+	// (ADR-55). Either empty = flags "disabled".
+	UnleashURL   string
+	UnleashToken string
+	FencingTable string // FENCING_TABLE: generation · owner · approved checkpoint (ADR-6)
 	// KAFKA_BOOTSTRAP: brokers for job.lifecycle ("host:port,..."): the backend publishes job.submitted.
 	// Empty = no events (local runs). Also passed to the ckpt-sidecar in the JobSet.
 	HoldControlsEnabled bool // HOLD_CONTROL_ENABLED: PostgreSQL read + Kafka commands only
@@ -62,6 +66,8 @@ func Load(getenv func(string) string) (Config, error) {
 		Region:              get("AWS_REGION", "us-east-2"),
 		Bucket:              getenv("S3_BUCKET"),
 		RecoveryTable:       get("RECOVERY_TABLE", "devoops-prod-recovery"),
+		UnleashURL:          strings.TrimSpace(getenv("UNLEASH_URL")),
+		UnleashToken:        strings.TrimSpace(getenv("UNLEASH_API_TOKEN")),
 		FencingTable:        get("FENCING_TABLE", "devoops-prod-fencing"),
 		KafkaBootstrap:      getenv("KAFKA_BOOTSTRAP"),
 		HoldControlsEnabled: get("HOLD_CONTROL_ENABLED", "false") == "true",

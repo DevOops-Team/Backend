@@ -112,3 +112,40 @@ func (r *RecoveryDiagnostics) Read(ctx context.Context, s model.HoldStatus) mode
 	result.ObservedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	return result
 }
+
+// LastRecoveryCriteria reads which failure-judgment criteria the job's current or last recovery froze (ADR-55):
+// fencing job_id → recovery_id → recovery event#<id>.criteria (flag key → baseline · candidate).
+// status: available · not_recorded (the recovery has no criteria: before ADR-55) · no_recovery · unavailable.
+func (r *RecoveryDiagnostics) LastRecoveryCriteria(ctx context.Context, jobID string) (*model.CriteriaUse, string) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	fence, status := r.item(ctx, r.fencingTable, "job_id", jobID)
+	if status == "not_found" {
+		return nil, "no_recovery"
+	}
+	if status != "available" {
+		return nil, status
+	}
+	id := stringOf(fence["recovery_id"])
+	if id == "" {
+		return nil, "no_recovery"
+	}
+	item, status := r.item(ctx, r.recoveryTable, "pk", "event#"+id)
+	if status != "available" {
+		return nil, status
+	}
+	if _, verified := recoveryReference(item, id, jobID); verified != "available" {
+		return nil, verified
+	}
+	raw, ok := item["criteria"].(*types.AttributeValueMemberM)
+	if !ok || len(raw.Value) == 0 {
+		return nil, "not_recorded"
+	}
+	use := &model.CriteriaUse{RecoveryID: id, Criteria: map[string]string{}}
+	for key, value := range raw.Value {
+		if v := stringOf(value); v == model.CriterionBaseline || v == model.CriterionCandidate {
+			use.Criteria[key] = v
+		}
+	}
+	return use, "available"
+}

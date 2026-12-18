@@ -52,7 +52,8 @@ Frontend ◀── 폴링 ── Backend ◀── 데이터 DB v_job_status (ba
 | `TIMELINE_POLL` | `5s` | 타임라인 tracker가 학습 namespace의 Event · Workload를 나열하는 주기 (replica마다) |
 | `AWS_REGION` | `us-east-2` | AWS 자격은 SDK 기본 체인 |
 | `KUBECONFIG` · `KUBE_CONTEXT` | 클러스터 안 | |
-| `BACKEND_SETTINGS` | 내장 `default.json` | 큐 · 이미지 · Pod 자원 · 학습 옵션 · 체크포인트 · 업로드 상한 |
+| `BACKEND_SETTINGS` | 내장 `default.json` | 큐 · 이미지 · Pod 자원 · 학습 옵션 · 체크포인트 · 업로드 상한 · 복구 판단 기준 화면 문구(`recovery_criteria`) |
+| `UNLEASH_URL` · `UNLEASH_API_TOKEN` | 비어 있음 | 복구 판단 기준 플래그 (ADR-55). `http://unleash.platform.svc:4242/api`와 Backend 토큰(Secret `platform/unleash` `backend-api-token`). 비우면 모든 기준을 `baseline`으로 보여 준다 |
 | `ALLOWED_ORIGIN` · `LISTEN_ADDR` | `http://localhost:5173` · `:8080` | |
 
 ## 구조
@@ -119,6 +120,14 @@ Admin의 GPU 요청 Pod·작업 버튼은 **Admin 내부의 해당 Job 전체 �
 Gitops는 이전 GPU 현황 전용 관리 클러스터 nodes/pods ClusterRole/Binding을 제거하고 GPU_CLUSTERS를 설정한다. 이 변경은 Mimir 조회만 하므로 새 EKS RBAC/IAM/credential이 필요 없다. 기존 GPU_METRICS_URL을 사용하므로 Backend(기본 EKS 목록으로 전환) → Gitops(이전 온프레 조회 권한 제거·EKS 목록 설정) → Frontend 순서로 적용한다. 구 Backend가 쓰던 권한을 먼저 제거하지 않는다. EKS 생성·GPU 설정·장애 주입·Job 조작은 수행하지 않는다.
 
 라이브 검증은 `GPU_TEST_METRICS_URL`(Mimir base), 선택 사항 `GPU_TEST_CLUSTER`, `GPU_TEST_OUTPUT`(로컬 JSON 출력)로 `go test ./internal/repository -run TestGPUInventoryWithLiveEKSMonitoring -v`를 실행한다. 읽기 전용이며 별도 클러스터를 만들지 않는다.
+
+## 복구 판단 기준 (ADR-55 · GPU-437)
+
+복구 컨트롤러의 장애 판단 기준은 Unleash 플래그 `recovery.<기준>`이 작업마다 기존(`baseline`) · 신규(`candidate`) 중 하나로 정한다. 시험 라벨 전략(`ffTest`)과 운영 비율 전략(stickiness `jobId`)이 함께 걸린다.
+
+- 제출: spec `ff_test`(소문자 · 숫자 · `-`, 63자)는 JobSet 라벨 `devoops/ff-test`와 job.submitted payload `ff_test`가 된다. 클러스터 안 호출(잡 투입기 `--ff-test`)만 쓸 수 있다. Traefik을 거친 요청(`X-Forwarded-For`)에 넣으면 400이다.
+- `GET /api/jobs/{id}/recovery-criteria`: `flags`는 지금 장애가 나면 쓸 기준이다. Backend가 복구 컨트롤러와 같은 조건(`jobId` · `ffTest`)으로 Unleash를 평가한다. `lastRecovery`는 현재 또는 마지막 복구가 복구 기록(`event#ID.criteria`)에 고정한 기준이다. 둘이 다르면 `lastRecovery`가 실제로 일어난 일이다.
+- Unleash client API에는 플래그 설명이 없다. 그래서 화면 문구(제목 · 기존 · 신규 한 줄)는 설정 `recovery_criteria`에 플래그 키로 둔다. 새 기준을 만들 때 복구 컨트롤러 코드와 함께 이 문구를 추가하고, 플래그를 폐기할 때 함께 지운다.
 
 ## Admin HOLD 요청
 
