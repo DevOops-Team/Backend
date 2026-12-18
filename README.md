@@ -53,6 +53,7 @@ Frontend ◀── 폴링 ── Backend ◀── 데이터 DB v_job_status (ba
 | `AWS_REGION` | `us-east-2` | AWS 자격은 SDK 기본 체인 |
 | `KUBECONFIG` · `KUBE_CONTEXT` | 클러스터 안 | |
 | `BACKEND_SETTINGS` | 내장 `default.json` | 큐 · 이미지 · Pod 자원 · 학습 옵션 · 체크포인트 · 업로드 상한 · 복구 판단 기준 화면 문구(`recovery_criteria`) |
+| `UNLEASH_ADMIN_URL` · `UNLEASH_ADMIN_TOKEN` · `UNLEASH_UI_URL` | 비어 있음 | Admin 「복구 판단 기준」 페이지 (GPU-438). `http://unleash.platform.svc:4242`, Unleash Editor 사용자 `admin-page`의 개인 토큰(Secret `platform/unleash` `admin-api-token`), 화면 링크 `http://172.30.0.21:30881`. 앞의 둘 중 하나라도 비우면 페이지가 비활성 |
 | `UNLEASH_URL` · `UNLEASH_API_TOKEN` | 비어 있음 | 복구 판단 기준 플래그 (ADR-55). `http://unleash.platform.svc:4242/api`와 Backend 토큰(Secret `platform/unleash` `backend-api-token`). 비우면 모든 기준을 `baseline`으로 보여 준다 |
 | `ALLOWED_ORIGIN` · `LISTEN_ADDR` | `http://localhost:5173` · `:8080` | |
 
@@ -128,6 +129,14 @@ Gitops는 이전 GPU 현황 전용 관리 클러스터 nodes/pods ClusterRole/Bi
 - 제출: spec `ff_test`(소문자 · 숫자 · `-`, 63자)는 JobSet 라벨 `devoops/ff-test`와 job.submitted payload `ff_test`가 된다. 클러스터 안 호출(잡 투입기 `--ff-test`)만 쓸 수 있다. Traefik을 거친 요청(`X-Forwarded-For`)에 넣으면 400이다.
 - `GET /api/jobs/{id}/recovery-criteria`: `flags`는 지금 장애가 나면 쓸 기준이다. Backend가 복구 컨트롤러와 같은 조건(`jobId` · `ffTest`)으로 Unleash를 평가한다. `lastRecovery`는 현재 또는 마지막 복구가 복구 기록(`event#ID.criteria`)에 고정한 기준이다. 둘이 다르면 `lastRecovery`가 실제로 일어난 일이다.
 - Unleash client API에는 플래그 설명이 없다. 그래서 화면 문구(제목 · 기존 · 신규 한 줄)는 설정 `recovery_criteria`에 플래그 키로 둔다. 새 기준을 만들 때 복구 컨트롤러 코드와 함께 이 문구를 추가하고, 플래그를 폐기할 때 함께 지운다.
+
+### Admin 페이지 (GPU-438)
+
+`GET /api/admin/recovery-criteria` · `PATCH /api/admin/recovery-criteria/{key}`는 운영자 인증 뒤에서 플래그의 켜기 · 시험 라벨 · 운영 비율을 바꾼다. 쓰기는 write 권한 운영자만 할 수 있다.
+
+- 전략이 ADR-55 형식(「시험 라벨」 · 「운영 비율」 하나씩, 다른 활성 전략 없음)일 때만 바꾼다. 아니면 `misconfigured`로 보여 주고, 정리는 Unleash 화면에서 한다.
+- 토큰은 Unleash Editor 사용자 `admin-page`의 개인 토큰이다. 플래그는 바꿀 수 있지만 사용자 · 토큰은 못 바꾼다. Unleash 이벤트 로그에는 `admin-page`로 남고, Backend 로그에는 운영자 이름이 함께 남는다.
+- Unleash DB를 새로 만들면 `admin-page` 사용자와 토큰을 다시 만들어 Secret에 넣는다. 개인 토큰은 `INIT_*_API_TOKENS`로 만들 수 없다.
 
 ## Admin HOLD 요청
 

@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/DevOops-Team/Backend/internal/model"
+	"github.com/DevOops-Team/Backend/internal/operator"
 	"github.com/DevOops-Team/Backend/internal/service"
 )
 
@@ -127,6 +128,34 @@ func (h *jobHandler) get(c *gin.Context) {
 // last recovery used (ADR-55).
 func (h *jobHandler) recoveryCriteria(c *gin.Context) {
 	out, err := h.jobs.RecoveryCriteria(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+// adminRecoveryCriteria lists the failure-judgment flags for the Admin page (GPU-438).
+func (h *jobHandler) adminRecoveryCriteria(c *gin.Context) {
+	out, err := h.jobs.AdminRecoveryCriteria(c.Request.Context())
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+// updateRecoveryCriterion changes one flag's switch · test names · rollout. The operator Guard already
+// required write permission for PATCH; the operator name goes to the log.
+func (h *jobHandler) updateRecoveryCriterion(c *gin.Context) {
+	dec := json.NewDecoder(io.LimitReader(c.Request.Body, 64<<10))
+	dec.DisallowUnknownFields()
+	var upd model.CriterionUpdate
+	if err := dec.Decode(&upd); err != nil {
+		bad(c, "invalid JSON: "+err.Error())
+		return
+	}
+	out, err := h.jobs.UpdateRecoveryCriterion(c.Request.Context(), c.Param("key"), c.GetString(operator.IdentityKey), upd)
 	if err != nil {
 		fail(c, err)
 		return
