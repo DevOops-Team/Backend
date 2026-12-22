@@ -98,8 +98,18 @@ func TestOptionsListNamedDatasetsAndTheyPassValidation(t *testing.T) {
 	}
 	s := NewJobService(Config{Settings: cfg}, Deps{})
 	named := s.Options().NamedDatasets
-	if len(named) != 2 || named[0] != (model.NamedDataset{Name: "devoops", ID: "qwen25-14b-wikitext103", Version: 1}) {
+	if len(named) != 3 || named[0] != (model.NamedDataset{Name: "devoops", ID: "qwen25-14b-wikitext103", Version: 1}) {
 		t.Fatalf("namedDatasets = %+v, want devoops → qwen25-14b-wikitext103 v1", named)
+	}
+	// 시연 영상용 yolo-demo는 같은 데이터셋 ID의 v4(데모 train.py)를, yolo는 v3를 그대로 쓴다 (GPU-444)
+	want := map[string]model.NamedDataset{
+		"yolo":      {Name: "yolo", ID: "yolo26n-visdrone", Version: 3},
+		"yolo-demo": {Name: "yolo-demo", ID: "yolo26n-visdrone", Version: 4},
+	}
+	for _, d := range named[1:] {
+		if want[d.Name] != d {
+			t.Errorf("named dataset %+v, want %+v", d, want[d.Name])
+		}
 	}
 	spec := model.SubmitSpec{Name: named[0].Name, Strategy: "fsdp", Finetune: "qlora", GPUs: 2,
 		Dataset: &model.SpecDataset{ID: named[0].ID, Version: named[0].Version}}
